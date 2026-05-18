@@ -33,7 +33,6 @@ swift_library(
         "//submodules/ActivityIndicator",
         "//submodules/DebugSettingsUI",
         "//submodules/ManagedFile",
-        "//submodules/ContextUI",
         "//submodules/TelegramUI/Components/TelegramUIDeclareEncodables",
         "//submodules/TelegramUI/Components/AnimationCache",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer",
@@ -42,7 +41,6 @@ swift_library(
         "//submodules/TelegramUI/Components/TelegramAccountAuxiliaryMethods",
         "//submodules/TelegramUI/Components/PeerSelectionController",
         "//submodules/TelegramUI/Components/ContextMenuScreen",
-        "//submodules/TelegramUI/Components/ContextControllerImpl",
         "//submodules/TelegramUI/Components/NavigationBarImpl",
     ],
     visibility = [

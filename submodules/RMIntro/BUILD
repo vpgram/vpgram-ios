@@ -1,8 +1,30 @@
 load("//build-system/bazel-utils:unique_directories.bzl", "unique_directories")
+load(
+    "@build_bazel_rules_apple//apple:resources.bzl",
+    "apple_resource_bundle",
+)
 
 private_headers = glob([
     "Sources/**/*.h",
 ])
+
+filegroup(
+    name = "RMIntroLocalizationResources",
+    srcs = glob([
+        "Sources/platform/ios/Localization/**/*.xcstrings",
+    ]),
+    visibility = ["//visibility:private"],
+)
+
+apple_resource_bundle(
+    name = "RMIntroResourcesBundle",
+    infoplists = [
+        "Resources/RMIntroResourcesBundle-Info.plist",
+    ],
+    resources = [
+        ":RMIntroLocalizationResources",
+    ],
+)
 
 objc_library(
     name = "RMIntro",
@@ -26,6 +48,9 @@ objc_library(
     ],
     deps = [
         "//submodules/LegacyComponents:LegacyComponents",
+    ],
+    data = [
+        ":RMIntroResourcesBundle",
     ],
     sdk_frameworks = [
         "Foundation",

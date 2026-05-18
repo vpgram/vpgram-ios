@@ -1,6 +1,7 @@
 #!/bin/python3
 
 import argparse
+import json
 import os
 import shlex
 import sys
@@ -22,6 +23,24 @@ class ResolvedCodesigningData:
     def __init__(self, aps_environment, use_xcode_managed_codesigning):
         self.aps_environment = aps_environment
         self.use_xcode_managed_codesigning = use_xcode_managed_codesigning
+
+
+def apply_app_version_override(app_version: str):
+    versions_path = os.path.join(os.getcwd(), 'versions.json')
+    if not os.path.exists(versions_path):
+        raise Exception(f'Could not find versions file at {versions_path}')
+
+    with open(versions_path, 'r') as file:
+        data = json.load(file)
+
+    previous_version = data.get('app')
+    data['app'] = app_version
+
+    with open(versions_path, 'w') as file:
+        json.dump(data, file, indent=4)
+        file.write('\n')
+
+    print(f'Updated app version in versions.json: {previous_version} -> {app_version}')
 
 
 class BazelCommandLine:
@@ -72,6 +91,9 @@ class BazelCommandLine:
         ]
 
         self.common_build_args = [
+            '--action_env=PYTHONPATH=external/rules_apple+',
+            '--copt=-Wno-error=deprecated-declarations',
+            '--@build_bazel_rules_swift//swift:copt=-no-warnings-as-errors',
         ]
 
         num_threads = max(os.cpu_count() - 2, 2)
@@ -219,6 +241,9 @@ class BazelCommandLine:
         combined_arguments += self.common_args
         combined_arguments += self.common_debug_args
         combined_arguments += self.get_define_arguments()
+        combined_arguments += ['--action_env=PYTHONPATH=external/rules_apple+']
+        combined_arguments += ['--copt=-Wno-error=deprecated-declarations']
+        combined_arguments += ['--@build_bazel_rules_swift//swift:copt=-no-warnings-as-errors']
 
         if self.remote_cache is not None:
             combined_arguments += [
@@ -593,6 +618,9 @@ def build(bazel, arguments):
         bazel_user_root=arguments.bazelUserRoot
     )
 
+    if getattr(arguments, 'appVersion', None) is not None:
+        apply_app_version_override(arguments.appVersion)
+
     if arguments.lock:
         bazel_command_line.set_lock(True)
 
@@ -947,6 +975,13 @@ if __name__ == '__main__':
         type=int,
         help='Build number.',
         metavar='number'
+    )
+    buildParser.add_argument(
+        '--appVersion',
+        required=False,
+        type=str,
+        help='Set CFBundleShortVersionString (updates versions.json -> app) before building.',
+        metavar='version'
     )
     add_project_and_build_common_arguments(buildParser)
     buildParser.add_argument(

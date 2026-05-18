@@ -293,8 +293,14 @@ static UIColor *shadowColorForButton(int type)
         
         _landscapeOffset = 0;
         
-        self.adjustsImageWhenDisabled = false;
-        self.adjustsImageWhenHighlighted = false;
+        if (@available(iOS 15.0, *)) {
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            self.adjustsImageWhenDisabled = false;
+            self.adjustsImageWhenHighlighted = false;
+#pragma clang diagnostic pop
+        }
         self.enabled = true;
         
         [self updateBackground];
@@ -338,8 +344,14 @@ static UIColor *shadowColorForButton(int type)
         
         _landscapeOffset = 0;
         
-        self.adjustsImageWhenDisabled = false;
-        self.adjustsImageWhenHighlighted = false;
+        if (@available(iOS 15.0, *)) {
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            self.adjustsImageWhenDisabled = false;
+            self.adjustsImageWhenHighlighted = false;
+#pragma clang diagnostic pop
+        }
         self.enabled = true;
         
         _customImageNormal = imageNormal;

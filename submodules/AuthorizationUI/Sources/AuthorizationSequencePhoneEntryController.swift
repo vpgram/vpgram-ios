@@ -4,6 +4,7 @@ import Display
 import AsyncDisplayKit
 import SwiftSignalKit
 import TelegramCore
+import Postbox
 import TelegramPresentationData
 import PresentationDataUtils
 import ProgressNavigationButtonNode
@@ -54,6 +55,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             self.confirmationController?.inProgress = self.inProgress
         }
     }
+    public var prepareVPNBeforeShowingConfirmation: (() async -> Bool)?
     public var loginWithNumber: ((String, Bool) -> Void)?
     public var loginWithPasskey: ((AuthorizationPasskeyData, Bool) -> Void)?
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
@@ -382,6 +384,9 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     }
     
     @objc func nextPressed() {
+        guard !self.inProgress else {
+            return
+        }
         guard self.confirmationController == nil else {
             return
         }
@@ -406,27 +411,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                 actions.append(TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {}))
                 self.present(textAlertController(sharedContext: self.sharedContext, title: nil, text: self.presentationData.strings.Login_PhoneNumberAlreadyAuthorized, actions: actions), in: .window(.root))
             } else {
-                if let validLayout = self.validLayout, validLayout.size.width > 320.0 {
-                    let (code, formattedNumber) = self.controllerNode.formattedCodeAndNumber
-
-                    let confirmationController = PhoneConfirmationController(theme: self.presentationData.theme, strings: self.presentationData.strings, code: code, number: formattedNumber, sourceController: self)
-                    confirmationController.proceed = { [weak self] in
-                        if let strongSelf = self {
-                            strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
-                        }
-                    }
-                    (self.navigationController as? NavigationController)?.presentOverlay(controller: confirmationController, inGlobal: true, blockInteraction: true)
-                    self.confirmationController = confirmationController
-                } else {
-                    var actions: [TextAlertAction] = []
-                    actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Login_Edit, action: {}))
-                    actions.append(TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Login_Yes, action: { [weak self] in
-                        if let strongSelf = self {
-                            strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
-                        }
-                    }))
-                    self.present(textAlertController(sharedContext: self.sharedContext, title: logInNumber, text: self.presentationData.strings.Login_PhoneNumberConfirmation, actions: actions), in: .window(.root))
-                }
+                self.prepareAndPresentNumberConfirmation(logInNumber: logInNumber)
             }
         } else {
             self.hapticFeedback.error()
@@ -436,5 +421,54 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     
     public func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) {
         controller.dismiss(animated: true, completion: nil)
+    }
+}
+
+private extension AuthorizationSequencePhoneEntryController {
+    func prepareAndPresentNumberConfirmation(logInNumber: String) {
+        guard let prepareVPNBeforeShowingConfirmation else {
+            presentNumberConfirmation(logInNumber: logInNumber)
+            return
+        }
+
+        self.inProgress = true
+
+        Task { [weak self] in
+            guard let self else {
+                return
+            }
+            let canProceed = await prepareVPNBeforeShowingConfirmation()
+            await MainActor.run {
+                self.inProgress = false
+                guard canProceed else {
+                    return
+                }
+                self.presentNumberConfirmation(logInNumber: logInNumber)
+            }
+        }
+    }
+
+    func presentNumberConfirmation(logInNumber: String) {
+        if let validLayout = self.validLayout, validLayout.size.width > 320.0 {
+            let (code, formattedNumber) = self.controllerNode.formattedCodeAndNumber
+
+            let confirmationController = PhoneConfirmationController(theme: self.presentationData.theme, strings: self.presentationData.strings, code: code, number: formattedNumber, sourceController: self)
+            confirmationController.proceed = { [weak self] in
+                if let strongSelf = self {
+                    strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
+                }
+            }
+            (self.navigationController as? NavigationController)?.presentOverlay(controller: confirmationController, inGlobal: true, blockInteraction: true)
+            self.confirmationController = confirmationController
+        } else {
+            var actions: [TextAlertAction] = []
+            actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Login_Edit, action: {}))
+            actions.append(TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Login_Yes, action: { [weak self] in
+                if let strongSelf = self {
+                    strongSelf.loginWithNumber?(strongSelf.controllerNode.currentNumber, strongSelf.controllerNode.syncContacts)
+                }
+            }))
+            self.present(textAlertController(sharedContext: self.sharedContext, title: logInNumber, text: self.presentationData.strings.Login_PhoneNumberConfirmation, actions: actions), in: .window(.root))
+        }
     }
 }

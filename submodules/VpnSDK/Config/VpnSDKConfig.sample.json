@@ -1,0 +1,10 @@
+{
+  "apiBaseUrl": "https://web-api.vpgram.click",
+  "vpnDisplayNameInIOSSettings": "vpGram VPN",
+  "tunnelBundleWGId": "click.vpgram.messenger.packetTunnelWG",
+  "bundleId": "click.vpgram.messenger",
+  "groupBundleId": "group.click.vpgram.messenger",
+  "keychainAccessGroup": "UL4736NXF5.click.vpgram.common",
+  "keychainServiceName": "VpGramCommon",
+  "shouldDebug": false
+}

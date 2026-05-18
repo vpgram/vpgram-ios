@@ -46,6 +46,35 @@ struct XcodeParse: ParsableCommand {
     
     @Option(name: .shortAndLong, help: "Output path for the JSON file")
     var outputPath: String
+
+    private func developerDir() -> String? {
+        if let value = ProcessInfo.processInfo.environment["DEVELOPER_DIR"], !value.isEmpty {
+            return value
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        process.arguments = ["-p"]
+
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else {
+                return nil
+            }
+
+            let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            let value = String(decoding: data, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        } catch {
+            return nil
+        }
+    }
     
     func run() throws {
         let projectPathObj = Path(projectPath)
@@ -80,9 +109,16 @@ struct XcodeParse: ParsableCommand {
 
         var rawVariables: [String: String] = [:]
         let requiredBuildSettings: [String] = ["SRCROOT", "PROJECT_DIR", "BAZEL_OUT"]
+        let optionalBuildSettings: [String] = [
+            "_BAZEL_OUTPUT_BASE",
+            "BAZEL_OUTPUT_BASE",
+            "BAZEL_EXTERNAL",
+            "INTERNAL_DIR",
+            "PROJECT_FILE_PATH",
+        ]
         for buildConfiguration in xcodeproj.pbxproj.buildConfigurations {
             if buildConfiguration.name == "Debug" {
-                for name in requiredBuildSettings {
+                for name in requiredBuildSettings + optionalBuildSettings {
                     if let value = buildConfiguration.buildSettings[name]?.stringValue {
                         rawVariables[name] = value
                     }
@@ -96,28 +132,83 @@ struct XcodeParse: ParsableCommand {
             }
         }
 
+        if let developerDir = developerDir() {
+            rawVariables["DEVELOPER_DIR"] = developerDir
+        }
+
+        func resolvedRawVariableValue(_ name: String) -> String? {
+            let components = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            let baseName = String(components[0])
+            let modifier = components.count > 1 ? String(components[1]) : nil
+
+            guard var resolvedValue = rawVariables[baseName] else {
+                return nil
+            }
+
+            switch modifier {
+            case nil:
+                break
+            case "standardizepath":
+                resolvedValue = (resolvedValue as NSString).standardizingPath
+            default:
+                break
+            }
+
+            return resolvedValue
+        }
+
         while true {
-            var hasSubstitutions: Bool = false
-            inner: for (name, value) in rawVariables {
-                for (otherName, otherValue) in rawVariables {
-                    if name == otherName {
-                        continue
-                    }
-                    if value.contains("$(\(otherName))") {
-                        rawVariables[name] = value.replacingOccurrences(of: "$(\(otherName))", with: otherValue)
-                        hasSubstitutions = true
-                        break inner
+            var hasSubstitutions = false
+
+            for (name, value) in rawVariables {
+                guard value.contains("$(") else {
+                    continue
+                }
+
+                var resolvedValue = value
+                var madeProgress = true
+
+                while resolvedValue.contains("$(") && madeProgress {
+                    madeProgress = false
+
+                    let nsString = resolvedValue as NSString
+                    let matches = XcodeParse.simpleVariableRegex.matches(
+                        in: resolvedValue,
+                        options: [],
+                        range: NSRange(location: 0, length: nsString.length)
+                    )
+
+                    for match in matches.reversed() {
+                        let variableRange = match.range(at: 1)
+                        let variableName = nsString.substring(with: variableRange)
+
+                        guard let variableValue = resolvedRawVariableValue(variableName) else {
+                            continue
+                        }
+
+                        let fullRange = match.range(at: 0)
+                        resolvedValue = (resolvedValue as NSString).replacingCharacters(
+                            in: fullRange,
+                            with: variableValue
+                        )
+                        madeProgress = true
                     }
                 }
+
+                if resolvedValue != value {
+                    rawVariables[name] = resolvedValue
+                    hasSubstitutions = true
+                }
             }
+
             if !hasSubstitutions {
                 break
             }
         }
-        
-        for (name, value) in rawVariables {
-            if value.contains("$(") {
-                throw XcodeParseError.unresolvableBuildSetting(name, value)
+
+        for name in requiredBuildSettings {
+            guard let value = rawVariables[name], !value.contains("$(") else {
+                throw XcodeParseError.unresolvableBuildSetting(name, rawVariables[name] ?? "")
             }
         }
 
@@ -182,6 +273,41 @@ struct XcodeParse: ParsableCommand {
             return tokens
         }
 
+        func resolvedVariableValue(
+            _ name: String,
+            buildConfiguration: XCBuildConfiguration
+        ) -> String? {
+            let components = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            let baseName = String(components[0])
+            let modifier = components.count > 1 ? String(components[1]) : nil
+
+            var value = variables[name]
+            if value == nil {
+                value = buildConfiguration.buildSettings[name]?.stringValue
+            }
+            if value == nil && baseName != name {
+                value = variables[baseName]
+            }
+            if value == nil && baseName != name {
+                value = buildConfiguration.buildSettings[baseName]?.stringValue
+            }
+
+            guard var resolvedValue = value else {
+                return nil
+            }
+
+            switch modifier {
+            case nil:
+                break
+            case "standardizepath":
+                resolvedValue = (resolvedValue as NSString).standardizingPath
+            default:
+                break
+            }
+
+            return resolvedValue
+        }
+
         struct FileSet {
             var files: [String]
             var swiftFlags: [String]
@@ -233,12 +359,10 @@ struct XcodeParse: ParsableCommand {
                                         }
                                         
                                         // Look up the variable directly by name
-                                        var variableValue: String? = variables[variableName]
-                                        
-                                        // If not found in variables, check build settings
-                                        if variableValue == nil, let value = buildConfiguration.buildSettings[variableName]?.stringValue {
-                                            variableValue = value
-                                        }
+                                        let variableValue = resolvedVariableValue(
+                                            variableName,
+                                            buildConfiguration: buildConfiguration
+                                        )
                                         
                                         // If variable found, do the replacement
                                         if let value = variableValue {

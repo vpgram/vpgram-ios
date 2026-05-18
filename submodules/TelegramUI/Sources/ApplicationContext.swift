@@ -130,6 +130,7 @@ final class AuthorizedApplicationContext {
     private var currentTermsOfServiceUpdate: TermsOfServiceUpdate?
     private var currentPermissionsController: PermissionController?
     private var currentPermissionsState: PermissionState?
+    private var reviewDemoAutoReplyManager: ReviewDemoAutoReplyManager?
     
     private let unlockedStatePromise = Promise<Bool>()
     var unlockedState: Signal<Bool, NoError> {
@@ -263,20 +264,26 @@ final class AuthorizedApplicationContext {
         }
         
         let accountId = context.account.id
-        self.loggedOutDisposable.set((context.account.loggedOut
-        |> deliverOnMainQueue).start(next: { [weak self] value in
-            if value {
-                Logger.shared.log("ApplicationContext", "account logged out")
-                let _ = logoutFromAccount(id: accountId, accountManager: accountManager, alreadyLoggedOutRemotely: false).start()
-                if let strongSelf = self {
-                    strongSelf.rootController.currentWindow?.forEachController { controller in
-                        if let controller = controller as? TermsOfServiceController {
-                            controller.dismiss()
+        if UserDefaults.standard.bool(forKey: ReviewDemoModeDefaultsKey) {
+            Logger.shared.log("ApplicationContext", "review demo mode enabled: ignore loggedOut transitions")
+            let _ = ensureReviewDemoData(account: context.account).startStandalone()
+            self.reviewDemoAutoReplyManager = ReviewDemoAutoReplyManager(context: context)
+        } else {
+            self.loggedOutDisposable.set((context.account.loggedOut
+            |> deliverOnMainQueue).start(next: { [weak self] value in
+                if value {
+                    Logger.shared.log("ApplicationContext", "account logged out")
+                    let _ = logoutFromAccount(id: accountId, accountManager: accountManager, alreadyLoggedOutRemotely: false).start()
+                    if let strongSelf = self {
+                        strongSelf.rootController.currentWindow?.forEachController { controller in
+                            if let controller = controller as? TermsOfServiceController {
+                                controller.dismiss()
+                            }
                         }
                     }
                 }
-            }
-        }))
+            }))
+        }
         
         self.inAppNotificationSettingsDisposable.set(((context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.inAppNotificationSettings])) |> deliverOnMainQueue).start(next: { [weak self] sharedData in
             if let strongSelf = self {
@@ -443,60 +450,35 @@ final class AuthorizedApplicationContext {
                                             
                                             return false
                                         }
-
-                                        let proceedAction: (Bool) -> Bool = { allowExpansion in
-                                            if let minimizedContainer = strongSelf.rootController.minimizedContainer, minimizedContainer.isExpanded {
-                                                minimizedContainer.collapse()
-                                            } else if let topContoller = strongSelf.rootController.topViewController as? AttachmentController {
-                                                topContoller.minimizeIfNeeded()
-                                            }  else if let topContoller = strongSelf.rootController.topViewController as? BrowserScreen {
-                                                topContoller.requestMinimize(topEdgeOffset: nil, initialVelocity: nil)
-                                            }
-
-                                            for controller in strongSelf.rootController.viewControllers {
-                                                if let controller = controller as? ChatControllerImpl, controller.chatLocation.peerId == chatLocation.peerId, (controller.chatLocation.threadId == nil || controller.chatLocation.threadId == chatLocation.threadId) {
-                                                    if allowExpansion {
-                                                        return true
-                                                    } else {
-                                                        strongSelf.notificationController.removeItemsWithGroupingKey(firstMessage.id.peerId)
-
-                                                        let chatController = ChatControllerImpl(context: strongSelf.context, chatLocation: chatLocation.asChatLocation, mode: .overlay(strongSelf.rootController))
-                                                        let presentationArguments = ChatControllerOverlayPresentationData(expandData: (nil, {}))
-                                                        chatController.presentationArguments = presentationArguments
-                                                        (strongSelf.rootController.viewControllers.last as? ViewController)?.present(chatController, in: .window(.root), with: presentationArguments)
-                                                        return false
-                                                    }
-                                                }
-                                            }
-
-                                            strongSelf.notificationController.removeItemsWithGroupingKey(firstMessage.id.peerId)
-
-                                            var processed = false
-                                            for media in firstMessage.media {
-                                                if let action = media as? TelegramMediaAction, case .geoProximityReached = action.action {
-                                                    strongSelf.context.sharedContext.openLocationScreen(context: strongSelf.context, messageId: firstMessage.id, navigationController: strongSelf.rootController)
-                                                    processed = true
-                                                    break
-                                                }
-                                            }
-
-                                            if !processed {
-                                                strongSelf.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: strongSelf.rootController, context: strongSelf.context, chatLocation: chatLocation))
-                                            }
-
-                                            return false
+                                        
+                                        if let minimizedContainer = strongSelf.rootController.minimizedContainer, minimizedContainer.isExpanded {
+                                            minimizedContainer.collapse()
+                                        } else if let topContoller = strongSelf.rootController.topViewController as? AttachmentController {
+                                            topContoller.minimizeIfNeeded()
+                                        }  else if let topContoller = strongSelf.rootController.topViewController as? BrowserScreen {
+                                            topContoller.requestMinimize(topEdgeOffset: nil, initialVelocity: nil)
                                         }
-
-                                        if let topController = strongSelf.rootController.topViewController as? ChatControllerImpl {
-                                            let didPresentAlert = topController.presentVoiceMessageDiscardAlert(action: {
-                                                let _ = proceedAction(false)
-                                            }, discardIfVideo: true, performAction: false)
-                                            if didPresentAlert {
-                                                return false
+                                        
+                                        for controller in strongSelf.rootController.viewControllers {
+                                            if let controller = controller as? ChatControllerImpl, controller.chatLocation.peerId == chatLocation.peerId, (controller.chatLocation.threadId == nil || controller.chatLocation.threadId == chatLocation.threadId) {
+                                                return true
                                             }
                                         }
                                         
-                                        return proceedAction(true)
+                                        strongSelf.notificationController.removeItemsWithGroupingKey(firstMessage.id.peerId)
+                                        
+                                        var processed = false
+                                        for media in firstMessage.media {
+                                            if let action = media as? TelegramMediaAction, case .geoProximityReached = action.action {
+                                                strongSelf.context.sharedContext.openLocationScreen(context: strongSelf.context, messageId: firstMessage.id, navigationController: strongSelf.rootController)
+                                                processed = true
+                                                break
+                                            }
+                                        }
+                                        
+                                        if !processed {
+                                            strongSelf.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: strongSelf.rootController, context: strongSelf.context, chatLocation: chatLocation))
+                                        }
                                     }
                                     return false
                                 }, expandAction: { expandData in
@@ -780,9 +762,9 @@ final class AuthorizedApplicationContext {
         })
        
         let importableContacts = self.context.sharedContext.contactDataManager?.importable() ?? .single([:])
-        let optionalImportableContacts = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.contactsSettings))
+        let optionalImportableContacts = self.context.account.postbox.preferencesView(keys: [PreferencesKeys.contactsSettings])
         |> mapToSignal { preferences -> Signal<[DeviceContactNormalizedPhoneNumber: ImportableDeviceContactData], NoError> in
-            let settings: ContactsSettings = preferences?.get(ContactsSettings.self) ?? .defaultSettings
+            let settings: ContactsSettings = preferences.values[PreferencesKeys.contactsSettings]?.get(ContactsSettings.self) ?? .defaultSettings
             if settings.synchronizeContacts {
                 return importableContacts
             } else {
@@ -855,7 +837,7 @@ final class AuthorizedApplicationContext {
     func openNotificationSettings() {
         self.rootController.pushViewController(notificationsAndSoundsController(context: self.context, exceptionsList: nil))
     }
-    
+
     func startCall(peerId: PeerId, isVideo: Bool) {
         guard let appLockContext = self.context.sharedContext.appLockContext as? AppLockContextImpl else {
             return

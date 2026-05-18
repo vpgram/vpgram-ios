@@ -503,7 +503,7 @@ private func mappedInsertEntries(context: AccountContext, nodeInteraction: ChatL
                     } else {
                         if filter.contains(.onlyWriteable) {
                             if let peer = peer.peers[peer.peerId] {
-                                if !canSendMessagesToPeer(peer) {
+                                if !canSendMessagesToPeer(peer._asPeer()) {
                                     enabled = false
                                 }
                                 if peerEntry.requiresPremiumForMessaging {
@@ -864,7 +864,7 @@ private func mappedUpdateEntries(context: AccountContext, nodeInteraction: ChatL
                         } else {
                             if filter.contains(.onlyWriteable) {
                                 if let peer = peer.peers[peer.peerId] {
-                                    if !canSendMessagesToPeer(peer) {
+                                    if !canSendMessagesToPeer(peer._asPeer()) {
                                         enabled = false
                                     }
                                     if peerEntry.requiresPremiumForMessaging {
@@ -1884,22 +1884,18 @@ public final class ChatListNode: ListViewImpl {
         
         let savedMessagesPeer: Signal<EnginePeer?, NoError>
         if case let .peers(filter, _, _, _, _, _, _) = mode, filter.contains(.onlyWriteable), case .chatList = location, self.chatListFilter == nil {
-            savedMessagesPeer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-            |> mapToSignal { peer -> Signal<EnginePeer, NoError> in
-                if let peer {
-                    return .single(peer)
-                } else {
-                    return .never()
-                }
-            }
+            savedMessagesPeer = context.account.postbox.loadedPeerWithId(context.account.peerId)
             |> map(Optional.init)
+            |> map { peer in
+                return peer.flatMap(EnginePeer.init)
+            }
         } else {
             savedMessagesPeer = .single(nil)
         }
         
-        let hideArchivedFolderByDefault = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: ApplicationSpecificPreferencesKeys.chatArchiveSettings))
+        let hideArchivedFolderByDefault = context.account.postbox.preferencesView(keys: [ApplicationSpecificPreferencesKeys.chatArchiveSettings])
         |> map { view -> Bool in
-            let settings: ChatArchiveSettings = view?.get(ChatArchiveSettings.self) ?? .default
+            let settings: ChatArchiveSettings = view.values[ApplicationSpecificPreferencesKeys.chatArchiveSettings]?.get(ChatArchiveSettings.self) ?? .default
             return settings.isHiddenByDefault
         }
         |> distinctUntilChanged
@@ -2028,9 +2024,9 @@ public final class ChatListNode: ListViewImpl {
         
         let currentPeerId: EnginePeer.Id = context.account.peerId
         
-        let contacts: Signal<[ChatListContactPeer], NoError>
+        let baseContacts: Signal<[ChatListContactPeer], NoError>
         if case .chatList(groupId: .root) = location, chatListFilter == nil, case .chatList = mode {
-            contacts = ApplicationSpecificNotice.displayChatListContacts(accountManager: context.sharedContext.accountManager)
+            baseContacts = ApplicationSpecificNotice.displayChatListContacts(accountManager: context.sharedContext.accountManager)
             |> distinctUntilChanged
             |> mapToSignal { value -> Signal<[ChatListContactPeer], NoError> in
                 if value {
@@ -2084,9 +2080,41 @@ public final class ChatListNode: ListViewImpl {
                 }
             }
         } else {
-            contacts = .single([])
+            baseContacts = .single([])
         }
-        
+
+        let contacts: Signal<[ChatListContactPeer], NoError>
+        if ReviewDemoData.isDemoModeEnabled(), case .chatList(groupId: .root) = location, chatListFilter == nil, case .chatList = mode {
+            let demoContacts = context.engine.data.subscribe(
+                EngineDataMap(ReviewDemoData.contacts.map { TelegramEngine.EngineData.Item.Peer.Peer(id: $0.peerId) })
+            )
+            |> map { peers -> [ChatListContactPeer] in
+                var result: [ChatListContactPeer] = []
+                for contact in ReviewDemoData.contacts {
+                    if let maybePeer = peers[contact.peerId], let peer = maybePeer {
+                        result.append(ChatListContactPeer(
+                            peer: peer,
+                            presence: EnginePeer.Presence(status: .longTimeAgo, lastActivity: 0)
+                        ))
+                    }
+                }
+                return result
+            }
+
+            contacts = combineLatest(baseContacts, demoContacts)
+            |> map { current, demo -> [ChatListContactPeer] in
+                var merged = current
+                var existing = Set<EnginePeer.Id>(current.map { $0.peer.id })
+                for contact in demo where !existing.contains(contact.peer.id) {
+                    merged.append(contact)
+                    existing.insert(contact.peer.id)
+                }
+                return merged
+            }
+        } else {
+            contacts = baseContacts
+        }
+
         let accountPeerId = context.account.peerId
         
         let chatListFilters: Signal<[ChatListFilter]?, NoError>
@@ -2226,7 +2254,7 @@ public final class ChatListNode: ListViewImpl {
                         
                         if filter.contains(.onlyWriteable) && filter.contains(.excludeDisabled) {
                             if let peer = peer.peers[peer.peerId] {
-                                if !canSendMessagesToPeer(peer) {
+                                if !canSendMessagesToPeer(peer._asPeer()) {
                                     return false
                                 }
                             } else {
@@ -3409,8 +3437,18 @@ public final class ChatListNode: ListViewImpl {
                         }
                     }
                 
+                    let isReviewDemoRootChatList: Bool
+                    if ReviewDemoData.isDemoModeEnabled(), case .chatList(groupId: .root) = strongSelf.location, strongSelf.chatListFilter == nil {
+                        isReviewDemoRootChatList = true
+                    } else {
+                        isReviewDemoRootChatList = false
+                    }
+
                     let isEmptyState: ChatListNodeEmptyState
-                    if transition.chatListView.isLoading {
+                    if isReviewDemoRootChatList {
+                        // Keep demo entries visible without showing the empty/loading overlay.
+                        isEmptyState = .notEmpty(containsChats: true, onlyArchive: false, onlyGeneralThread: false)
+                    } else if transition.chatListView.isLoading {
                         isEmptyState = .empty(isLoading: true, hasArchiveInfo: hasArchiveInfo)
                     } else if isEmpty {
                         isEmptyState = .empty(isLoading: isLoading, hasArchiveInfo: false)

@@ -45,6 +45,7 @@ import RecaptchaEnterprise
 import NavigationBarImpl
 import ContextUI
 import ContextControllerImpl
+import VpnSDK
 
 #if canImport(AppCenter)
 import AppCenter
@@ -1363,6 +1364,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
                     
                     self.resetIntentsIfNeeded(context: context.context)
+
+                    self.ensureAuthorizedVPNIfNeeded()
                 }))
             } else {
                 self.mainWindow.viewController = nil
@@ -1687,7 +1690,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }))
             }
         })
-                
+
         return true
     }
     
@@ -1983,6 +1986,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         self.runForegroundTasks()
+        self.ensureAuthorizedVPNIfNeeded()
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
     }
@@ -2010,6 +2014,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.resetBadge()
         
         self.maybeCheckForUpdates()
+        self.ensureAuthorizedVPNIfNeeded()
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
         
@@ -2028,6 +2033,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         //cancelWindowPanGestures(view: self.mainWindow.hostView.containerView)
+    }
+
+    private func ensureAuthorizedVPNIfNeeded() {
+        guard self.contextValue != nil else {
+            return
+        }
+
+        VpnOverlay.shared.showOnboardingIfNeeded()
+
+        guard VpnSDKDefaults.isTunnelConfigurationEstablished else {
+            return
+        }
+        VpnOverlay.shared.ensureVPNEnabled(autoConnectIfNeeded: true)
     }
     
     func applicationWillTerminate(_ application: UIApplication) {

@@ -58,7 +58,13 @@ final class AuthorizationSequencePasswordEntryController: ViewController {
         self.attemptNavigation = { _ in
             return false
         }
-        self.navigationBar?.backPressed = {
+        self.navigationBar?.backPressed = { [weak self] in
+            guard let self else {
+                return
+            }
+            guard !self.inProgress else {
+                return
+            }
             back()
         }
     }

@@ -25,6 +25,8 @@ load("@build_bazel_rules_swift//swift:swift.bzl",
     "swift_library",
 )
 
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
 load(
     "@rules_xcodeproj//xcodeproj:defs.bzl",
     "top_level_targets",
@@ -143,7 +145,7 @@ genrule(
     ],
 )
 
-minimum_os_version = "13.0"
+minimum_os_version = "15.0"
 
 notificationServiceExtensionVersion = "v1"
 
@@ -309,12 +311,9 @@ alternate_icon_folders = [
     "WhiteFilledIcon",
     "New1",
     "New2",
-    "Premium",
-    "PremiumBlack",
-    "PremiumTurbo",
 ]
 
-composer_icon_folders = ["Telegram"]
+app_icon_folders = ["AppIconLLC"]
 
 [
     filegroup(
@@ -329,9 +328,9 @@ composer_icon_folders = ["Telegram"]
     filegroup(
         name = "{}_icon".format(name),
         srcs = glob([
-            "Telegram-iOS/{}.icon/**/*".format(name),
+            "Telegram-iOS/DefaultAppIcon.xcassets/{}.appiconset/**/*".format(name),
         ]),
-    ) for name in composer_icon_folders
+    ) for name in app_icon_folders
 ]
 
 filegroup(
@@ -556,12 +555,20 @@ official_background_gpu_fragment = """
 """
 background_gpu_fragment = official_background_gpu_fragment if telegram_bundle_id == "ph.telegra.Telegraph" else ""
 
+network_extension_fragment = """
+<key>com.apple.developer.networking.networkextension</key>
+<array>
+    <string>packet-tunnel-provider</string>
+</array>
+"""
+
 plist_fragment(
     name = "TelegramEntitlements",
     extension = "entitlements",
     template = "".join([
         aps_fragment,
         app_groups_fragment,
+        network_extension_fragment,
         siri_fragment,
         associated_domains_fragment,
         icloud_fragment,
@@ -612,7 +619,7 @@ plist_fragment(
     template =
     """
     <key>CFBundleDisplayName</key>
-    <string>Telegram</string>
+    <string>vpGram</string>
     """
 )
 
@@ -1092,7 +1099,7 @@ swift_library(
     cmd_bash =
 """
     name=NotificationContentExtension.appex
-    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/10\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionNotificationContentExtension.sh)
+    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/15\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionNotificationContentExtension.sh)
 """,
     srcs = [
         "PatchMinOSVersion.source.sh",
@@ -1197,7 +1204,7 @@ genrule(
     cmd_bash =
 """
     name=WidgetExtension.appex
-    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/14\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionWidgetExtension.sh)
+    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/15\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionWidgetExtension.sh)
 """,
     srcs = [
         "PatchMinOSVersion.source.sh",
@@ -1271,10 +1278,6 @@ plist_fragment(
             <key>IntentsSupported</key>
             <array>
                 <string>INSendMessageIntent</string>
-                <string>INStartAudioCallIntent</string>
-                <string>INSearchForMessagesIntent</string>
-                <string>INSetMessageAttributeIntent</string>
-                <string>INSearchCallHistoryIntent</string>
                 <string>SelectFriendsIntent</string>
                 <string>SelectAvatarFriendsIntent</string>
             </array>
@@ -1334,7 +1337,7 @@ swift_library(
     cmd_bash =
 """
     name=IntentsExtension.appex
-    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/10\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionIntentsExtension.sh)
+    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/15\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionIntentsExtension.sh)
 """,
     srcs = [
         "PatchMinOSVersion.source.sh",
@@ -1429,7 +1432,7 @@ swift_library(
     cmd_bash =
 """
     name=BroadcastUploadExtension.appex
-    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/11\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionBroadcastUploadExtension.sh)
+    cat $(location PatchMinOSVersion.source.sh) | sed -e "s/<<<MIN_OS_VERSION>>>/15\\.0/g" | sed -e "s/<<<NAME>>>/$$name/g" > $(location SetMinOsVersionBroadcastUploadExtension.sh)
 """,
     srcs = [
         "PatchMinOSVersion.source.sh",
@@ -1551,11 +1554,11 @@ plist_fragment(
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Telegram</string>
+    <string>vpGram</string>
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}</string>
     <key>CFBundleName</key>
-    <string>Telegram</string>
+    <string>vpGram</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleSignature</key>
@@ -1614,6 +1617,8 @@ plist_fragment(
     <string>You can use Face ID to unlock the app.</string>
     <key>NSLocationAlwaysUsageDescription</key>
     <string>When you send your location to your friends, Telegram needs access to show them a map. You also need this to send locations from an Apple Watch.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>When you choose to share your Live Location with friends in a chat, the app needs background access to your location to keep it updated during live sharing.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>When you send your location to your friends, Telegram needs access to show them a map.</string>
     <key>NSMicrophoneUsageDescription</key>
@@ -1635,6 +1640,7 @@ plist_fragment(
     </array>
     <key>UIAppFonts</key>
     <array>
+        <string>SFCompactRounded-Semibold.otf</string>
         <string>AremacFS-Regular.otf</string>
         <string>AremacFS-Semibold.otf</string>
     </array>
@@ -1712,6 +1718,92 @@ plist_fragment(
     )
 )
 
+plist_fragment(
+    name = "PacketTunnelWGExtensionInfoPlist",
+    extension = "plist",
+    template =
+    """
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleIdentifier</key>
+    <string>{telegram_bundle_id}.packetTunnelWG</string>
+    <key>CFBundleName</key>
+    <string>packetTunnelWG</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.networkextension.packet-tunnel</string>
+        <key>NSExtensionPrincipalClass</key>
+        <string>PacketTunnelWG.PacketTunnelProvider</string>
+    </dict>
+    """.format(
+        telegram_bundle_id = telegram_bundle_id,
+    )
+)
+
+plist_fragment(
+    name = "PacketTunnelWGEntitlements",
+    extension = "entitlements",
+    template =
+    """
+    <key>com.apple.developer.networking.networkextension</key>
+    <array>
+        <string>packet-tunnel-provider</string>
+    </array>
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.{telegram_bundle_id}</string>
+    </array>
+    """.format(
+        telegram_bundle_id = telegram_bundle_id,
+    )
+)
+
+local_provisioning_profile(
+    name = "PacketTunnelWG_local_profile",
+    profile_name = "iOS Team Provisioning Profile: {}.packetTunnelWG".format(telegram_bundle_id),
+    team_id = telegram_team_id,
+)
+
+xcode_provisioning_profile(
+   name = "PacketTunnelWG_xcode_profile",
+   managed_by_xcode = True,
+   provisioning_profile = ":PacketTunnelWG_local_profile",
+)
+
+ios_extension(
+    name = "packetTunnelWG",
+    bundle_id = "{telegram_bundle_id}.packetTunnelWG".format(
+        telegram_bundle_id = telegram_bundle_id,
+    ),
+    families = [
+        "iphone",
+        "ipad",
+    ],
+    infoplists = [
+        ":PacketTunnelWGExtensionInfoPlist",
+        ":VersionInfoPlist",
+        ":RequiredDeviceCapabilitiesPlist",
+        ":BuildNumberInfoPlist",
+        ":AppNameInfoPlist",
+    ],
+    minimum_os_version = minimum_os_version,
+    provisioning_profile = select({
+        ":disableProvisioningProfilesSetting": None,
+        "//conditions:default": ":PacketTunnelWG_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:PacketTunnelWG.mobileprovision",
+    }),
+    entitlements = ":PacketTunnelWGEntitlements.entitlements",
+    resources = [
+        "//submodules/PacketTunnelWG:BundleResources",
+    ],
+    deps = [
+        "//submodules/PacketTunnelWG:PacketTunnelWG",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 local_provisioning_profile(
     name = "Telegram_local_profile",
     profile_name = "iOS Team Provisioning Profile: {}".format(telegram_bundle_id),
@@ -1743,7 +1835,7 @@ ios_application(
         ":RequiredDeviceCapabilitiesPlist",
         ":UrlTypesInfoPlist",
     ],
-    app_icons = [ ":{}_icon".format(name) for name in composer_icon_folders ],
+    app_icons = [ ":{}_icon".format(name) for name in app_icon_folders ],
     alternate_icons = [
         ":{}".format(name) for name in alternate_icon_folders
     ],
@@ -1762,7 +1854,9 @@ ios_application(
         ":AppStringResources",
     ],
     extensions = select({
-        ":disableExtensionsSetting": [],
+        ":disableExtensionsSetting": [
+            ":packetTunnelWG",
+        ],
         "//conditions:default": [
             ":ShareExtension",
             ":NotificationContentExtension",
@@ -1770,6 +1864,7 @@ ios_application(
             ":IntentsExtension",
             ":WidgetExtension",
             ":BroadcastUploadExtension",
+            ":packetTunnelWG",
         ],
     }),
     deps = [

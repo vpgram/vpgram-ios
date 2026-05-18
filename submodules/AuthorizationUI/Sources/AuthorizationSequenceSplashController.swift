@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Display
 import AsyncDisplayKit
+import Postbox
 import TelegramCore
 import SSignalKit
 import SwiftSignalKit
@@ -9,6 +10,60 @@ import TelegramPresentationData
 import LegacyComponents
 import SolidRoundedButtonNode
 import RMIntro
+
+private func rmIntroLocalizationBundle() -> Bundle {
+    if let bundlePath = Bundle(for: RMIntroViewController.self).path(forResource: "RMIntroResourcesBundle", ofType: "bundle"),
+       let bundle = Bundle(path: bundlePath) {
+        return bundle
+    }
+    if let bundlePath = Bundle.main.path(forResource: "RMIntroResourcesBundle", ofType: "bundle"),
+       let bundle = Bundle(path: bundlePath) {
+        return bundle
+    }
+    for framework in Bundle.allFrameworks {
+        if let bundlePath = framework.path(forResource: "RMIntroResourcesBundle", ofType: "bundle"),
+           let bundle = Bundle(path: bundlePath) {
+            return bundle
+        }
+    }
+    return .main
+}
+
+private func rmIntroLanguageCode(from preferredLanguage: String?) -> String {
+    guard let preferredLanguage, !preferredLanguage.isEmpty else {
+        return "en"
+    }
+    let normalized = preferredLanguage.replacingOccurrences(of: "_", with: "-").lowercased()
+    let baseLanguage = normalized.split(separator: "-").first.map(String.init) ?? ""
+    return baseLanguage.isEmpty ? "en" : baseLanguage
+}
+
+private func rmIntroLocalizedString(_ key: String, preferredLanguage: String?) -> String {
+    let resourceBundle = rmIntroLocalizationBundle()
+    let languageCode = rmIntroLanguageCode(from: preferredLanguage)
+    
+    if let languagePath = resourceBundle.path(forResource: languageCode, ofType: "lproj"),
+       let languageBundle = Bundle(path: languagePath) {
+        let value = languageBundle.localizedString(forKey: key, value: nil, table: "RMIntro")
+        if !value.isEmpty, value != key {
+            return value
+        }
+    }
+    
+    if let fallbackPath = resourceBundle.path(forResource: "en", ofType: "lproj"),
+       let fallbackBundle = Bundle(path: fallbackPath) {
+        let value = fallbackBundle.localizedString(forKey: key, value: nil, table: "RMIntro")
+        if !value.isEmpty, value != key {
+            return value
+        }
+    }
+    
+    let value = resourceBundle.localizedString(forKey: key, value: nil, table: "RMIntro")
+    if !value.isEmpty, value != key {
+        return value
+    }
+    return key
+}
 
 public final class AuthorizationSequenceSplashController: ViewController {
     private var controllerNode: AuthorizationSequenceSplashControllerNode {
@@ -72,7 +127,8 @@ public final class AuthorizationSequenceSplashController: ViewController {
         
         self.controller = RMIntroViewController(backgroundColor: theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, suggestedLocalizationSignal: localizationSignal)
         
-        self.startButton = SolidRoundedButtonNode(title: "Start Messaging", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
+        let startButtonTitle = rmIntroLocalizedString("Tour.StartButton", preferredLanguage: Locale.preferredLanguages.first)
+        self.startButton = SolidRoundedButtonNode(title: startButtonTitle, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
         self.startButton.accessibilityIdentifier = "Auth.Welcome.StartButton"
 
         super.init(navigationBarPresentationData: nil)

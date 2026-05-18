@@ -1,0 +1,182 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_interop_hint", "swift_library")
+load("@rules_cc//cc:defs.bzl", "cc_import", "cc_library")
+load("@rules_license//rules:package_info.bzl", "package_info")
+
+package(
+    default_package_metadata = [":package_info.rspm"],
+)
+
+exports_files(["pkg_info.json"])
+
+alias(
+    name = "WireGuardKit",
+    actual = ":WireGuardKit.rspm",
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "WireGuardKitC.rspm",
+    deps = [":WireGuardKitC.rspm_c"],
+    visibility = ["//:__subpackages__"],
+)
+
+cc_library(
+    name = "WireGuardKitC.rspm_c",
+    alwayslink = True,
+    aspect_hints = ["WireGuardKitC.rspm_swift_hint"],
+    copts = [
+        "-fblocks",
+        "-fobjc-arc",
+        "-fPIC",
+        "-DSWIFT_PACKAGE=1",
+        "-fmodule-name=WireGuardKitC",
+    ] + select({
+        "@rules_swift_package_manager//config_settings/bazel/compilation_mode:dbg": ["-DDEBUG=1"],
+        "//conditions:default": [],
+    }),
+    hdrs = [
+        "Sources/WireGuardKitC/WireGuardKitC.h",
+        "Sources/WireGuardKitC/key.h",
+        "Sources/WireGuardKitC/module.modulemap",
+        "Sources/WireGuardKitC/x25519.h",
+    ],
+    includes = ["Sources/WireGuardKitC"],
+    srcs = [
+        "Sources/WireGuardKitC/key.c",
+        "Sources/WireGuardKitC/x25519.c",
+    ],
+    textual_hdrs = [
+        "Sources/WireGuardKitC/key.c",
+        "Sources/WireGuardKitC/x25519.c",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+genrule(
+    name = "WireGuardKitGoLib",
+    srcs = [
+        "Sources/WireGuardKitGo/Makefile",
+        "Sources/WireGuardKitGo/api-apple.go",
+        "Sources/WireGuardKitGo/api-xray.go",
+        "Sources/WireGuardKitGo/go.mod",
+        "Sources/WireGuardKitGo/go.sum",
+        "Sources/WireGuardKitGo/goruntime-boottime-over-monotonic.diff",
+    ],
+    outs = ["wireguard_go_build/libwg-go.a"],
+    cmd = """
+set -e
+src_dir=$$(dirname "$(location Sources/WireGuardKitGo/Makefile)")
+out_dir_rel="$(@D)"
+out_dir="$$(pwd)/$(@D)"
+tmp_dir="$$out_dir/tmp"
+home_dir="$$(eval echo ~)"
+go_path="$$home_dir/go"
+go_mod_cache="$$go_path/pkg/mod"
+platform_name="iphoneos"
+sdk_name="iphoneos"
+if [[ "$$out_dir_rel" == *ios_sim* ]]; then
+    platform_name="iphonesimulator"
+    sdk_name="iphonesimulator"
+fi
+mkdir -p "$$tmp_dir"
+cd "$$src_dir"
+PATH="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$$PATH" \
+HOME="$$home_dir" GOPATH="$$go_path" GOMODCACHE="$$go_mod_cache" GOCACHE="$$tmp_dir/go-build-cache" \
+ARCHS=arm64 PLATFORM_NAME="$$platform_name" SDKROOT=$$(xcrun --sdk "$$sdk_name" --show-sdk-path) DESTDIR="$$out_dir" CONFIGURATION_TEMP_DIR="$$tmp_dir" make build
+""",
+    visibility = ["//:__subpackages__"],
+)
+
+cc_import(
+    name = "WireGuardKitGoPrebuilt",
+    static_library = ":WireGuardKitGoLib",
+    visibility = ["//:__subpackages__"],
+)
+
+cc_library(
+    name = "WireGuardKitGo.rspm",
+    deps = [":WireGuardKitGo.rspm_c"],
+    visibility = ["//:__subpackages__"],
+)
+
+cc_library(
+    name = "WireGuardKitGo.rspm_c",
+    alwayslink = True,
+    aspect_hints = ["WireGuardKitGo.rspm_swift_hint"],
+    copts = [
+        "-fblocks",
+        "-fobjc-arc",
+        "-fPIC",
+        "-DSWIFT_PACKAGE=1",
+        "-fmodule-name=WireGuardKitGo",
+        "-Wno-incomplete-umbrella",
+        "-Wno-error=incomplete-umbrella",
+    ] + select({
+        "@rules_swift_package_manager//config_settings/bazel/compilation_mode:dbg": ["-DDEBUG=1"],
+        "//conditions:default": [],
+    }),
+    deps = [":WireGuardKitGoPrebuilt"],
+    hdrs = [
+        "Sources/WireGuardKitGo/module.modulemap",
+        "Sources/WireGuardKitGo/wireguard.h",
+    ],
+    includes = ["Sources/WireGuardKitGo"],
+    linkopts = ["-lresolv"],
+    srcs = ["Sources/WireGuardKitGo/dummy.c"],
+    textual_hdrs = ["Sources/WireGuardKitGo/dummy.c"],
+    visibility = ["//:__subpackages__"],
+)
+
+package_info(
+    name = "package_info.rspm",
+    package_name = "WireGuardKit",
+    package_url = "git@github.com:ulta-plus/wireguard-apple.git",
+    package_version = "1.1.1",
+)
+
+swift_interop_hint(
+    name = "WireGuardKitC.rspm_swift_hint",
+    module_map = "Sources/WireGuardKitC/module.modulemap",
+    module_name = "WireGuardKitC",
+)
+
+swift_interop_hint(
+    name = "WireGuardKitGo.rspm_swift_hint",
+    module_map = "Sources/WireGuardKitGo/module.modulemap",
+    module_name = "WireGuardKitGo",
+)
+
+swift_library(
+    name = "WireGuardKit.rspm",
+    always_include_developer_search_paths = True,
+    alwayslink = True,
+    copts = [
+        "-DSWIFT_PACKAGE",
+        "-Xcc",
+        "-DSWIFT_PACKAGE",
+        "-swift-version",
+        "5",
+    ],
+    deps = [
+        ":WireGuardKitGo.rspm",
+        ":WireGuardKitC.rspm",
+    ],
+    module_name = "WireGuardKit",
+    package_name = "WireGuardKit",
+    srcs = [
+        "Sources/WireGuardKit/Array+ConcurrentMap.swift",
+        "Sources/WireGuardKit/DNSResolver.swift",
+        "Sources/WireGuardKit/DNSServer.swift",
+        "Sources/WireGuardKit/Endpoint.swift",
+        "Sources/WireGuardKit/IPAddress+AddrInfo.swift",
+        "Sources/WireGuardKit/IPAddressRange.swift",
+        "Sources/WireGuardKit/InterfaceConfiguration.swift",
+        "Sources/WireGuardKit/PacketTunnelSettingsGenerator.swift",
+        "Sources/WireGuardKit/PeerConfiguration.swift",
+        "Sources/WireGuardKit/PrivateKey.swift",
+        "Sources/WireGuardKit/TunnelConfiguration.swift",
+        "Sources/WireGuardKit/WireGuardAdapter.swift",
+    ],
+    tags = ["manual"],
+    visibility = ["//:__subpackages__"],
+)

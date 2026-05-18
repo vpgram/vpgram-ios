@@ -7,12 +7,17 @@ import InstantPageCache
 import UrlHandling
 import TelegramUIPreferences
 
+
 func faqSearchableItems(context: AccountContext, resolvedUrl: Signal<ResolvedUrl?, NoError>, suggestAccountDeletion: Bool) -> Signal<[SettingsSearchableItem], NoError> {
     let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
     return resolvedUrl
     |> map { resolvedUrl -> [SettingsSearchableItem] in
         var results: [SettingsSearchableItem] = []
         var nextIndex: Int32 = 2
+
+        
+
+
         if let resolvedUrl = resolvedUrl, case let .instantView(webPage, _) = resolvedUrl {
             if case let .Loaded(content) = webPage.content, let instantPage = content.instantPage?._parse() {
                 var processingQuestions = false

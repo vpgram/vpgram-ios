@@ -24,6 +24,7 @@ import AlertUI
 import InAppPurchaseManager
 import ObjectiveC
 import AVFoundation
+import VpnSDK
 
 private var ObjCKey_Delegate: Int?
 
@@ -34,7 +35,7 @@ private enum InnerState: Equatable {
 
 public final class AuthorizationSequenceController: NavigationController, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     static func navigationBarTheme(_ theme: PresentationTheme) -> NavigationBarTheme {
-        return NavigationBarTheme(overallDarkAppearance: theme.overallDarkAppearance, buttonColor: theme.chat.inputPanel.panelControlColor, disabledButtonColor: theme.intro.disabledTextColor, primaryTextColor: theme.intro.primaryTextColor, backgroundColor: .clear, opaqueBackgroundColor: .clear, enableBackgroundBlur: false, separatorColor: .clear, badgeBackgroundColor: theme.rootController.navigationBar.badgeBackgroundColor, badgeStrokeColor: theme.rootController.navigationBar.badgeStrokeColor, badgeTextColor: theme.rootController.navigationBar.badgeTextColor, edgeEffectColor: .clear, accentButtonColor: theme.list.itemCheckColors.fillColor, accentDisabledButtonColor: theme.chat.inputPanel.panelControlDisabledColor, accentForegroundColor: theme.list.itemCheckColors.foregroundColor, style: .glass)
+        return NavigationBarTheme(overallDarkAppearance: theme.overallDarkAppearance, buttonColor: theme.chat.inputPanel.panelControlColor, disabledButtonColor: theme.intro.disabledTextColor, primaryTextColor: theme.intro.primaryTextColor, backgroundColor: .clear, opaqueBackgroundColor: .clear, enableBackgroundBlur: false, separatorColor: .clear, badgeBackgroundColor: theme.rootController.navigationBar.badgeBackgroundColor, badgeStrokeColor: theme.rootController.navigationBar.badgeStrokeColor, badgeTextColor: theme.rootController.navigationBar.badgeTextColor, edgeEffectColor: .clear, accentButtonColor: theme.list.itemCheckColors.fillColor, accentForegroundColor: theme.list.itemCheckColors.foregroundColor, style: .glass)
     }
     
     private let sharedContext: SharedAccountContext
@@ -63,6 +64,8 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     }
     
     private var inAppPurchaseManager: InAppPurchaseManager!
+    private let vpnSDK: VpnSDKProtocol = VpnSDK.shared
+    private var isPreparingVPNForPhoneEntry = false
     
     public init(sharedContext: SharedAccountContext, account: UnauthorizedAccount, otherAccountPhoneNumbers: ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]), presentationData: PresentationData, openUrl: @escaping (String) -> Void, apiId: Int32, apiHash: String, authorizationCompleted: @escaping () -> Void) {
         self.sharedContext = sharedContext
@@ -143,17 +146,10 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
         } else {
             controller = AuthorizationSequenceSplashController(accountManager: self.sharedContext.accountManager, account: self.account, theme: self.presentationData.theme)
             controller.nextPressed = { [weak self] strings in
-                if let strongSelf = self {
-                    if let strings = strings {
-                        strongSelf.presentationData = strongSelf.presentationData.withStrings(strings)
-                    }
-                    let masterDatacenterId = strongSelf.account.masterDatacenterId
-                    let isTestingEnvironment = strongSelf.account.testingEnvironment
-                    
-                    let countryCode = AuthorizationSequenceCountrySelectionController.defaultCountryCode()
-                    
-                    let _ = strongSelf.engine.auth.setState(state: UnauthorizedAccountState(isTestingEnvironment: isTestingEnvironment, masterDatacenterId: masterDatacenterId, contents: .phoneEntry(countryCode: countryCode, number: ""))).startStandalone()
+                guard let strongSelf = self else {
+                    return
                 }
+                strongSelf.openPhoneEntryFromSplash(strings: strings)
             }
         }
         return controller
@@ -195,126 +191,95 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 strongSelf.account = updatedAccount
                 strongSelf.inAppPurchaseManager = InAppPurchaseManager(engine: .unauthorized(strongSelf.engine))
             }
+            controller.prepareVPNBeforeShowingConfirmation = { [weak self, weak controller] in
+                guard let self, let controller else {
+                    return false
+                }
+                guard !self.isPreparingVPNForPhoneEntry else {
+                    return false
+                }
+
+                self.isPreparingVPNForPhoneEntry = true
+                defer {
+                    self.isPreparingVPNForPhoneEntry = false
+                }
+
+                do {
+                    try await self.ensureVPNConfigurationBeforePhoneConfirmation(from: controller)
+                    return true
+                } catch VPNGateError.cancelledByUser {
+                    return false
+                } catch {
+                    await MainActor.run {
+                        let actions: [TextAlertAction] = [
+                            TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+                        ]
+                        controller.present(
+                            textAlertController(
+                                sharedContext: self.sharedContext,
+                                title: nil,
+                                text: error.localizedDescription,
+                                actions: actions
+                            ),
+                            in: .window(.root)
+                        )
+                    }
+                    return false
+                }
+            }
             controller.loginWithNumber = { [weak self, weak controller] number, syncContacts in
-                guard let self else {
+                guard let self, let controller else {
                     return
                 }
-                controller?.inProgress = true
-                
-                let disableAuthTokens = self.sharedContext.immediateExperimentalUISettings.disableReloginTokens
-                let authorizationPushConfiguration = self.sharedContext.authorizationPushConfiguration
-                |> take(1)
-                |> timeout(2.0, queue: .mainQueue(), alternate: .single(nil))
-                let _ = (authorizationPushConfiguration
-                |> deliverOnMainQueue).startStandalone(next: { [weak self] authorizationPushConfiguration in
-                    if let strongSelf = self {
-                        strongSelf.actionDisposable.set((sendAuthorizationCode(accountManager: strongSelf.sharedContext.accountManager, account: strongSelf.account, phoneNumber: number, apiId: strongSelf.apiId, apiHash: strongSelf.apiHash, pushNotificationConfiguration: authorizationPushConfiguration, firebaseSecretStream: strongSelf.sharedContext.firebaseSecretStream, syncContacts: syncContacts, disableAuthTokens: disableAuthTokens, forcedPasswordSetupNotice: { value in
-                            guard let entry = CodableEntry(ApplicationSpecificCounterNotice(value: value)) else {
-                                return nil
-                            }
-                            return (ApplicationSpecificNotice.forcedPasswordSetupKey(), entry)
-                        }) |> deliverOnMainQueue).startStrict(next: { [weak self] result in
-                            if let strongSelf = self {
-                                switch result {
-                                case let .sentCode(account):
-                                    controller?.inProgress = false
-                                    strongSelf.account = account
-                                    strongSelf.inAppPurchaseManager = InAppPurchaseManager(engine: .unauthorized(strongSelf.engine))
-                                case .loggedIn:
-                                    break
-                                }
-                            }
-                        }, error: { error in
-                            if let strongSelf = self, let controller = controller {
-                                controller.inProgress = false
-                                
-                                let text: String
-                                var actions: [TextAlertAction] = []
-                                switch error {
-                                    case .limitExceeded:
-                                        text = strongSelf.presentationData.strings.Login_CodeFloodError
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                    case .invalidPhoneNumber:
-                                        text = strongSelf.presentationData.strings.Login_InvalidPhoneError
-                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
-                                            guard let strongSelf = self, let controller = controller else {
-                                                return
-                                            }
-                                            let formattedNumber = formatPhoneNumber(number)
-                                            let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
-                                            let systemVersion = UIDevice.current.systemVersion
-                                            let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
-                                            
-                                            AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_InvalidPhoneEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_InvalidPhoneEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
-                                        }))
-                                    case .phoneLimitExceeded:
-                                        text = strongSelf.presentationData.strings.Login_PhoneFloodError
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                    case .appOutdated:
-                                        text = strongSelf.presentationData.strings.Login_ErrorAppOutdated
-                                        let updateUrl = strongSelf.presentationData.strings.InviteText_URL
-                                        let sharedContext = strongSelf.sharedContext
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {
-                                            sharedContext.applicationBindings.openUrl(updateUrl)
-                                        }))
-                                    case .phoneBanned:
-                                        text = strongSelf.presentationData.strings.Login_PhoneBannedError
-                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
-                                            guard let strongSelf = self, let controller = controller else {
-                                                return
-                                            }
-                                            let formattedNumber = formatPhoneNumber(number)
-                                            let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
-                                            let systemVersion = UIDevice.current.systemVersion
-                                            let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
-                                            
-                                            AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneBannedEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneBannedEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
-                                        }))
-                                    case let .generic(info):
-                                        text = strongSelf.presentationData.strings.Login_UnknownError
-                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
-                                            guard let strongSelf = self, let controller = controller else {
-                                                return
-                                            }
-                                            let formattedNumber = formatPhoneNumber(number)
-                                            let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
-                                            let systemVersion = UIDevice.current.systemVersion
-                                            let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
-                                            let errorString: String
-                                            if let (code, description) = info {
-                                                errorString = "\(code): \(description)"
-                                            } else {
-                                                errorString = "unknown"
-                                            }
-                                            
-                                            AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneGenericEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneGenericEmailBody(formattedNumber, errorString, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
-                                        }))
-                                    case .timeout:
-                                        text = strongSelf.presentationData.strings.Login_NetworkError
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.ChatSettings_ConnectionType_UseProxy, action: { [weak controller] in
-                                            guard let strongSelf = self, let controller = controller else {
-                                                return
-                                            }
-                                            controller.present(strongSelf.sharedContext.makeProxySettingsController(sharedContext: strongSelf.sharedContext, account: strongSelf.account), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-                                        }))
-                                }
-                                (controller.navigationController as? NavigationController)?.presentOverlay(controller: textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: text, actions: actions), inGlobal: true, blockInteraction: true)
-                                
-                                controller.dismissConfirmation()
-                            }
-                        }))
+                guard !self.isPreparingVPNForPhoneEntry else {
+                    return
+                }
+                self.isPreparingVPNForPhoneEntry = true
+                controller.inProgress = true
+
+                Task { [weak self] in
+                    guard let self else {
+                        return
                     }
-                })
+
+                    do {
+                        try await self.ensureVPNConnectedBeforeRequestingCode(from: controller)
+
+                        await MainActor.run {
+                            self.isPreparingVPNForPhoneEntry = false
+                            self.startAuthorizationCodeRequest(
+                                number: number,
+                                syncContacts: syncContacts,
+                                controller: controller
+                            )
+                        }
+                    } catch VPNGateError.cancelledByUser {
+                        await MainActor.run {
+                            self.isPreparingVPNForPhoneEntry = false
+                            controller.inProgress = false
+                            controller.dismissConfirmation()
+                        }
+                    } catch {
+                        await MainActor.run {
+                            self.isPreparingVPNForPhoneEntry = false
+                            controller.inProgress = false
+                            controller.dismissConfirmation()
+
+                            let actions: [TextAlertAction] = [
+                                TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+                            ]
+                            controller.present(
+                                textAlertController(
+                                    sharedContext: self.sharedContext,
+                                    title: nil,
+                                    text: error.localizedDescription,
+                                    actions: actions
+                                ),
+                                in: .window(.root)
+                            )
+                        }
+                    }
+                }
             }
             controller.loginWithPasskey = { [weak self, weak controller] passkey, syncContacts in
                 guard let self else {
@@ -465,6 +430,18 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
             controller.loginWithCode = { [weak self, weak controller] code in
                 if let strongSelf = self {
                     controller?.inProgress = true
+
+                    let enteredPhoneDigits = number.filter(\.isNumber)
+                    let enteredCodeDigits = code.filter(\.isNumber)
+                    if ReviewDemoData.isMockLogin(phoneDigits: enteredPhoneDigits, otpDigits: enteredCodeDigits) {
+                        UserDefaults.standard.set(true, forKey: ReviewDemoModeDefaultsKey)
+                        strongSelf.actionDisposable.set((completeMockAuthorization(accountManager: strongSelf.sharedContext.accountManager, account: strongSelf.account, syncContacts: true, phoneNumber: number)
+                        |> deliverOnMainQueue).startStrict(completed: {
+                            controller?.inProgress = false
+                            controller?.animateSuccess()
+                        }))
+                        return
+                    }
                     
                     let authorizationCode: AuthorizationCode
                     switch type {
@@ -810,8 +787,8 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
         return controller
     }
     
-    private func paymentController(number: String, phoneCodeHash: String, storeProduct: String, premiumDays: Int32, supportEmailAddress: String, supportEmailSubject: String) -> AuthorizationSequencePaymentScreen {
-        let controller = AuthorizationSequencePaymentScreen(sharedContext: self.sharedContext, engine: self.engine, presentationData: self.presentationData, inAppPurchaseManager: self.inAppPurchaseManager, phoneNumber: number, phoneCodeHash: phoneCodeHash, storeProduct: storeProduct, premiumDays: premiumDays, supportEmailAddress: supportEmailAddress, supportEmailSubject: supportEmailSubject, back: { [weak self] in
+    private func paymentController(number: String, phoneCodeHash: String, storeProduct: String, supportEmailAddress: String, supportEmailSubject: String) -> AuthorizationSequencePaymentScreen {
+        let controller = AuthorizationSequencePaymentScreen(sharedContext: self.sharedContext, engine: self.engine, presentationData: self.presentationData, inAppPurchaseManager: self.inAppPurchaseManager, phoneNumber: number, phoneCodeHash: phoneCodeHash, storeProduct: storeProduct, supportEmailAddress: supportEmailAddress, supportEmailSubject: supportEmailSubject, back: { [weak self] in
             guard let self else {
                 return
             }
@@ -932,9 +909,16 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 guard let strongSelf = self else {
                     return
                 }
-                let countryCode = AuthorizationSequenceCountrySelectionController.defaultCountryCode()
-                
-                let _ = strongSelf.engine.auth.setState(state: UnauthorizedAccountState(isTestingEnvironment: strongSelf.account.testingEnvironment, masterDatacenterId: strongSelf.account.masterDatacenterId, contents: .phoneEntry(countryCode: countryCode, number: ""))).startStandalone()
+                guard let controller = strongSelf.viewControllers.last as? AuthorizationSequencePasswordEntryController else {
+                    return
+                }
+                controller.present(textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: strongSelf.presentationData.strings.Login_CancelPhoneVerification, actions: [
+                    TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Login_CancelPhoneVerificationContinue, action: {}),
+                    TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_CancelPhoneVerificationStop, action: {
+                        let countryCode = AuthorizationSequenceCountrySelectionController.defaultCountryCode()
+                        let _ = strongSelf.engine.auth.setState(state: UnauthorizedAccountState(isTestingEnvironment: strongSelf.account.testingEnvironment, masterDatacenterId: strongSelf.account.masterDatacenterId, contents: .phoneEntry(countryCode: countryCode, number: ""))).startStandalone()
+                    })
+                ]), in: .window(.root))
             })
             controller.loginWithPassword = { [weak self, weak controller] password in
                 if let strongSelf = self {
@@ -959,6 +943,8 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                 controller.passwordIsInvalid()
                             }
                         }
+                    }, completed: { [weak controller] in
+                        controller?.inProgress = false
                     }))
                 }
             }
@@ -997,7 +983,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
         controller.reset = { [weak self, weak controller] in
             if let strongSelf = self, let strongController = controller {
                 strongController.present(textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: suggestReset ? strongSelf.presentationData.strings.TwoStepAuth_RecoveryFailed : strongSelf.presentationData.strings.TwoStepAuth_RecoveryUnavailable, actions: [
-                    TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
                     TextAlertAction(type: .destructiveAction, title: strongSelf.presentationData.strings.Login_ResetAccountProtected_Reset, action: {
                         if let strongSelf = self, let strongController = controller {
                             strongController.inProgress = true
@@ -1084,7 +1070,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
             controller.reset = { [weak self, weak controller] in
                 if let strongSelf = self, let strongController = controller {
                     strongController.present(textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: strongSelf.presentationData.strings.TwoStepAuth_ResetAccountConfirmation, actions: [
-                        TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
+                        TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_Cancel, action: {}),
                         TextAlertAction(type: .destructiveAction, title: strongSelf.presentationData.strings.Login_ResetAccountProtected_Reset, action: {
                             if let strongSelf = self, let strongController = controller {
                                 strongController.inProgress = true
@@ -1159,7 +1145,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                     let avatarVideo: Signal<UploadedPeerPhotoData?, NoError>?
                     if let avatarAsset = avatarAsset as? AVAsset {
                         let engine = strongSelf.engine
-                        avatarVideo = Signal<EngineMediaResource?, NoError> { subscriber in
+                        avatarVideo = Signal<TelegramMediaResource?, NoError> { subscriber in
                             let entityRenderer: LegacyPaintEntityRenderer? = avatarAdjustments.flatMap { adjustments in
                                 if let paintingData = adjustments.paintingData, paintingData.hasAnimation {
                                     return LegacyPaintEntityRenderer(postbox: nil, adjustments: adjustments)
@@ -1178,7 +1164,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                         if let data = try? Data(contentsOf: result.fileURL) {
                                             let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
                                             engine.account.postbox.mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
-                                            subscriber.putNext(EngineMediaResource(resource))
+                                            subscriber.putNext(resource)
                                             
                                             EngineTempBox.shared.dispose(tempFile)
                                         }
@@ -1348,12 +1334,12 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                     }
                     controllers.append(self.signUpController(firstName: firstName, lastName: lastName, termsOfService: termsOfService, displayCancel: displayCancel))
                     self.setViewControllers(controllers, animated: !self.viewControllers.isEmpty)
-                case let .payment(number, codeHash, storeProduct, premiumDays, supportEmailAddress, supportEmailSubject, _):
+                case let .payment(number, codeHash, storeProduct, supportEmailAddress, supportEmailSubject, _):
                     var controllers: [ViewController] = []
                     if !self.otherAccountPhoneNumbers.1.isEmpty {
                         controllers.append(self.splashController())
                     }
-                controllers.append(self.paymentController(number: number, phoneCodeHash: codeHash, storeProduct: storeProduct, premiumDays: premiumDays, supportEmailAddress: supportEmailAddress, supportEmailSubject: supportEmailSubject))
+                controllers.append(self.paymentController(number: number, phoneCodeHash: codeHash, storeProduct: storeProduct, supportEmailAddress: supportEmailAddress, supportEmailSubject: supportEmailSubject))
                     self.setViewControllers(controllers, animated: !self.viewControllers.isEmpty)
             }
         }
@@ -1473,5 +1459,266 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
         emailBody.append("MNC: \(mnc)")
         
         AuthorizationSequenceController.presentEmailComposeController(sharedContext: sharedContext, address: "sms@telegram.org", subject: presentationData.strings.Login_EmailCodeSubject(formattedNumber).string, body: emailBody, from: controller, presentationData: presentationData)
+    }
+}
+
+private extension AuthorizationSequenceController {
+    enum VPNGateError: LocalizedError {
+        case cancelledByUser
+
+        var errorDescription: String? {
+            switch self {
+            case .cancelledByUser:
+                return "Подключение VPN отменено."
+            }
+        }
+    }
+
+    func openPhoneEntryFromSplash(strings: PresentationStrings?) {
+        if let strings {
+            self.presentationData = self.presentationData.withStrings(strings)
+        }
+        proceedToPhoneEntry()
+    }
+
+    func ensureVPNConfigurationBeforePhoneConfirmation(from controller: AuthorizationSequencePhoneEntryController) async throws {
+        await vpnSDK.prepare()
+
+        if VpnSDKDefaults.isTunnelConfigurationEstablished {
+            return
+        }
+
+        let didAcceptVPN = await requestVPNPermission(from: controller)
+        guard didAcceptVPN else {
+            throw VPNGateError.cancelledByUser
+        }
+
+        try await vpnSDK.installConfiguration()
+        VpnSDKDefaults.isTunnelConfigurationEstablished = true
+    }
+
+    func ensureVPNConnectedBeforeRequestingCode(from controller: AuthorizationSequencePhoneEntryController) async throws {
+        await vpnSDK.prepare()
+
+        if vpnSDK.currentVPNStatus == .connected {
+            VpnSDKDefaults.isTunnelConfigurationEstablished = true
+            return
+        }
+
+        if !VpnSDKDefaults.isTunnelConfigurationEstablished {
+            try await ensureVPNConfigurationBeforePhoneConfirmation(from: controller)
+        }
+
+        try await vpnSDK.connectAndWait()
+        VpnSDKDefaults.isTunnelConfigurationEstablished = true
+    }
+
+    @MainActor
+    func requestVPNPermission(from controller: AuthorizationSequencePhoneEntryController) async -> Bool {
+        var didResume = false
+
+        return await withCheckedContinuation { continuation in
+            let timeoutTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 90_000_000_000)
+                guard !didResume else {
+                    return
+                }
+                didResume = true
+                continuation.resume(returning: false)
+            }
+
+            let alertText: String
+            if let locale = Locale.preferredLanguages.first?.lowercased(), locale.hasPrefix("ru") {
+                alertText = "Для продолжения работы с приложением необходимо разрешить подключение VPN"
+            } else {
+                alertText = "To continue using the app, please allow the VPN connection."
+            }
+            let actions: [TextAlertAction] = [
+                TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {
+                    guard !didResume else {
+                        return
+                    }
+                    didResume = true
+                    timeoutTask.cancel()
+                    continuation.resume(returning: false)
+                }),
+                TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Login_Continue, action: {
+                    guard !didResume else {
+                        return
+                    }
+                    didResume = true
+                    timeoutTask.cancel()
+                    continuation.resume(returning: true)
+                })
+            ]
+
+            controller.present(
+                textAlertController(
+                    sharedContext: self.sharedContext,
+                    title: nil,
+                    text: alertText,
+                    actions: actions
+                ),
+                in: .window(.root)
+            )
+        }
+    }
+
+    func startAuthorizationCodeRequest(number: String, syncContacts: Bool, controller: AuthorizationSequencePhoneEntryController) {
+        let enteredPhoneDigits = number.filter(\.isNumber)
+        if enteredPhoneDigits == ReviewDemoData.reviewMockPhoneDigits {
+            controller.inProgress = false
+            let _ = self.engine.auth.setState(
+                state: UnauthorizedAccountState(
+                    isTestingEnvironment: self.account.testingEnvironment,
+                    masterDatacenterId: self.account.masterDatacenterId,
+                    contents: .confirmationCodeEntry(
+                        number: number,
+                        type: .sms(length: Int32(ReviewDemoData.reviewMockOtpCode.count)),
+                        hash: "review-mock-hash",
+                        timeout: nil,
+                        nextType: nil,
+                        syncContacts: syncContacts,
+                        previousCodeEntry: nil,
+                        usePrevious: false
+                    )
+                )
+            ).startStandalone()
+            return
+        }
+        UserDefaults.standard.set(false, forKey: ReviewDemoModeDefaultsKey)
+
+        let disableAuthTokens = self.sharedContext.immediateExperimentalUISettings.disableReloginTokens
+        let authorizationPushConfiguration = self.sharedContext.authorizationPushConfiguration
+        |> take(1)
+        |> timeout(2.0, queue: .mainQueue(), alternate: .single(nil))
+
+        let _ = (authorizationPushConfiguration
+        |> deliverOnMainQueue).startStandalone(next: { [weak self, weak controller] authorizationPushConfiguration in
+            guard let strongSelf = self, let controller else {
+                return
+            }
+
+            strongSelf.actionDisposable.set((sendAuthorizationCode(accountManager: strongSelf.sharedContext.accountManager, account: strongSelf.account, phoneNumber: number, apiId: strongSelf.apiId, apiHash: strongSelf.apiHash, pushNotificationConfiguration: authorizationPushConfiguration, firebaseSecretStream: strongSelf.sharedContext.firebaseSecretStream, syncContacts: syncContacts, disableAuthTokens: disableAuthTokens, forcedPasswordSetupNotice: { value in
+                guard let entry = CodableEntry(ApplicationSpecificCounterNotice(value: value)) else {
+                    return nil
+                }
+                return (ApplicationSpecificNotice.forcedPasswordSetupKey(), entry)
+            }) |> deliverOnMainQueue).startStrict(next: { [weak self, weak controller] result in
+                guard let strongSelf = self else {
+                    return
+                }
+                switch result {
+                case let .sentCode(account):
+                    controller?.inProgress = false
+                    strongSelf.account = account
+                    strongSelf.inAppPurchaseManager = InAppPurchaseManager(engine: .unauthorized(strongSelf.engine))
+                case .loggedIn:
+                    break
+                }
+            }, error: { [weak self, weak controller] error in
+                if let strongSelf = self, let controller {
+                    controller.inProgress = false
+
+                    let text: String
+                    var actions: [TextAlertAction] = []
+                    switch error {
+                        case .limitExceeded:
+                            text = strongSelf.presentationData.strings.Login_CodeFloodError
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                        case .invalidPhoneNumber:
+                            text = strongSelf.presentationData.strings.Login_InvalidPhoneError
+                            actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
+                                guard let strongSelf = self, let controller else {
+                                    return
+                                }
+                                let formattedNumber = formatPhoneNumber(number)
+                                let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+                                let systemVersion = UIDevice.current.systemVersion
+                                let locale = Locale.current.identifier
+                                let carrier = CTCarrier()
+                                let mnc = carrier.mobileNetworkCode ?? "none"
+
+                                AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_InvalidPhoneEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_InvalidPhoneEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
+                            }))
+                        case .phoneLimitExceeded:
+                            text = strongSelf.presentationData.strings.Login_PhoneFloodError
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                        case .appOutdated:
+                            text = strongSelf.presentationData.strings.Login_ErrorAppOutdated
+                            let updateUrl = strongSelf.presentationData.strings.InviteText_URL
+                            let sharedContext = strongSelf.sharedContext
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {
+                                sharedContext.applicationBindings.openUrl(updateUrl)
+                            }))
+                        case .phoneBanned:
+                            text = strongSelf.presentationData.strings.Login_PhoneBannedError
+                            actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
+                                guard let strongSelf = self, let controller else {
+                                    return
+                                }
+                                let formattedNumber = formatPhoneNumber(number)
+                                let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+                                let systemVersion = UIDevice.current.systemVersion
+                                let locale = Locale.current.identifier
+                                let carrier = CTCarrier()
+                                let mnc = carrier.mobileNetworkCode ?? "none"
+
+                                AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneBannedEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneBannedEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
+                            }))
+                        case let .generic(info):
+                            text = strongSelf.presentationData.strings.Login_UnknownError
+                            actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
+                                guard let strongSelf = self, let controller else {
+                                    return
+                                }
+                                let formattedNumber = formatPhoneNumber(number)
+                                let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+                                let systemVersion = UIDevice.current.systemVersion
+                                let locale = Locale.current.identifier
+                                let carrier = CTCarrier()
+                                let mnc = carrier.mobileNetworkCode ?? "none"
+                                let errorString: String
+                                if let (code, description) = info {
+                                    errorString = "\(code): \(description)"
+                                } else {
+                                    errorString = "unknown"
+                                }
+
+                                AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneGenericEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneGenericEmailBody(formattedNumber, errorString, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
+                            }))
+                        case .timeout:
+                            text = strongSelf.presentationData.strings.Login_NetworkError
+                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                            actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.ChatSettings_ConnectionType_UseProxy, action: { [weak controller] in
+                                guard let strongSelf = self, let controller else {
+                                    return
+                                }
+                                controller.present(strongSelf.sharedContext.makeProxySettingsController(sharedContext: strongSelf.sharedContext, account: strongSelf.account), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
+                            }))
+                    }
+                    (controller.navigationController as? NavigationController)?.presentOverlay(controller: textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: text, actions: actions), inGlobal: true, blockInteraction: true)
+
+                    controller.dismissConfirmation()
+                }
+            }))
+        })
+    }
+
+    func proceedToPhoneEntry() {
+        let masterDatacenterId = self.account.masterDatacenterId
+        let isTestingEnvironment = self.account.testingEnvironment
+        let countryCode = AuthorizationSequenceCountrySelectionController.defaultCountryCode()
+
+        let _ = self.engine.auth.setState(
+            state: UnauthorizedAccountState(
+                isTestingEnvironment: isTestingEnvironment,
+                masterDatacenterId: masterDatacenterId,
+                contents: .phoneEntry(countryCode: countryCode, number: "")
+            )
+        ).startStandalone()
     }
 }

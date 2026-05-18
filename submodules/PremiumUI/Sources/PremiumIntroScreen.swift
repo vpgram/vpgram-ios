@@ -43,6 +43,7 @@ public enum PremiumIntroEntryTag {
     case doNotHideAds
 }
 private let doNotHideAdsTag = GenericComponentViewTag()
+private let purchasesDisabledInThisBuild = true
 
 public enum PremiumSource: Equatable {
     public static func == (lhs: PremiumSource, rhs: PremiumSource) -> Bool {
@@ -329,8 +330,8 @@ public enum PremiumSource: Equatable {
             } else {
                 return false
             }
-        case let .auth(lhsPrice, lhsDays):
-            if case let .auth(rhsPrice, rhsDays) = rhs, lhsPrice == rhsPrice, lhsDays == rhsDays {
+        case let .auth(lhsPrice):
+            if case let .auth(rhsPrice) = rhs, lhsPrice == rhsPrice {
                 return true
             } else {
                 return false
@@ -391,7 +392,7 @@ public enum PremiumSource: Equatable {
     case todo
     case copyProtection
     case aiTools
-    case auth(String, Int32)
+    case auth(String)
     case premiumGift(TelegramMediaFile)
     
     var identifier: String? {
@@ -2229,7 +2230,7 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                                 demoSubject = .doubleLimits
                             }
 
-                            let isPremium = state?.isPremium == true
+                            let isPremium = (state?.isPremium == true) || purchasesDisabledInThisBuild
                             let buttonText: String
                             if isPremium {
                                 buttonText = strings.Common_OK
@@ -2247,7 +2248,7 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                             let controller = PremiumLimitsListScreen(context: accountContext, subject: demoSubject, source: .intro(state?.price), order: state?.configuration.perks, buttonText: buttonText, isPremium: isPremium, forceDark: forceDark)
                             controller.action = { [weak state] in
                                 dismissImpl?()
-                                if state?.isPremium == false {
+                                if !purchasesDisabledInThisBuild && state?.isPremium == false {
                                     buy()
                                 }
                             }
@@ -2363,8 +2364,8 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                                 return
                             }
                             
-                            let isPremium = state?.isPremium == true
-                            if isPremium {
+                            let hasPremium = state?.isPremium == true
+                            if hasPremium {
                                 switch perk {
                                 case .businessLocation:
                                     let _ = (accountContext.engine.data.get(
@@ -2468,7 +2469,7 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                                 
                                 
                                 let buttonText: String
-                                if isPremium {
+                                if hasPremium || purchasesDisabledInThisBuild {
                                     buttonText = strings.Common_OK
                                 } else {
                                     if state?.isAnnual == true {
@@ -2481,10 +2482,10 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                                 }
                                 
                                 var dismissImpl: (() -> Void)?
-                                let controller = PremiumLimitsListScreen(context: accountContext, subject: demoSubject, source: .intro(state?.price), order: state?.configuration.businessPerks, buttonText: buttonText, isPremium: isPremium, forceDark: forceDark)
+                                let controller = PremiumLimitsListScreen(context: accountContext, subject: demoSubject, source: .intro(state?.price), order: state?.configuration.businessPerks, buttonText: buttonText, isPremium: hasPremium || purchasesDisabledInThisBuild, forceDark: forceDark)
                                 controller.action = { [weak state] in
                                     dismissImpl?()
-                                    if state?.isPremium == false {
+                                    if !purchasesDisabledInThisBuild && state?.isPremium == false {
                                         buy()
                                     }
                                 }
@@ -2867,7 +2868,9 @@ private final class PremiumIntroScreenContentComponent: CombinedComponent {
                     }
                     
                     let termsString: MultilineTextComponent.TextContent
-                    if isGiftView {
+                    if purchasesDisabledInThisBuild {
+                        termsString = .plain(NSAttributedString())
+                    } else if isGiftView {
                         termsString = .plain(NSAttributedString())
                     } else if let promoConfiguration = context.component.promoConfiguration {
                         let attributedString = stringWithAppliedEntities(promoConfiguration.status, entities: promoConfiguration.statusEntities, baseColor: termsTextColor, linkColor: environment.theme.list.itemAccentColor, baseFont: termsFont, linkFont: termsFont, boldFont: boldTermsFont, italicFont: italicTermsFont, boldItalicFont: boldItalicTermsFont, fixedFont: monospaceTermsFont, blockQuoteFont: termsFont, message: nil)
@@ -3198,6 +3201,21 @@ private final class PremiumIntroScreenComponent: CombinedComponent {
             }
             
             let presentationData = self.screenContext.presentationData
+            
+            // Premium purchase is intentionally disabled in this build.
+            // self.paymentDisposable.set((inAppPurchaseManager.buyProduct(storeProduct, purpose: purpose)
+            if true {
+                let disabledAlert = textAlertController(
+                    sharedContext: self.screenContext.sharedContext,
+                    title: nil,
+                    text: "Premium purchase is disabled in this build.",
+                    actions: [
+                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                    ]
+                )
+                self.present(disabledAlert)
+                return
+            }
             
             if case let .gift(_, _, _, giftCode) = self.source, let giftCode, giftCode.usedDate == nil {
                 guard let context = self.screenContext.context else {
@@ -3776,26 +3794,21 @@ private final class PremiumIntroScreenComponent: CombinedComponent {
             if !state.justBought {
                 if isUnusedGift {
                     buttonIsHidden = false
-                } else if state.canUpgrade {
-                    buttonIsHidden = false
-                } else if !(state.isPremium ?? false) {
-                    buttonIsHidden = false
+                } else if !purchasesDisabledInThisBuild {
+                    if state.canUpgrade {
+                        buttonIsHidden = false
+                    } else if !(state.isPremium ?? false) {
+                        buttonIsHidden = false
+                    }
                 }
             }
             
             if !buttonIsHidden {
                 let buttonTitle: String
                 var buttonSubtitle: String?
-                if case let .auth(price, days) = context.component.source {
+                if case let .auth(price) = context.component.source {
                     buttonTitle = environment.strings.Premium_Week_SignUp(price).string
-                    if days == 7 {
-                        buttonSubtitle = environment.strings.Premium_Week_SignUpInfo
-                    } else if days > 0 {
-                        let daysString = environment.strings.Premium_SignUp_SignUpNewInfo_Days(days)
-                        buttonSubtitle = environment.strings.Premium_SignUp_SignUpNewInfo(daysString).string
-                    } else {
-                        buttonSubtitle = environment.strings.Premium_SignUp_SignUpNewInfoNone
-                    }
+                    buttonSubtitle = environment.strings.Premium_Week_SignUpInfo
                 } else if isUnusedGift {
                     buttonTitle = environment.strings.Premium_Gift_ApplyLink
                 } else if state.isPremium == true && state.canUpgrade {

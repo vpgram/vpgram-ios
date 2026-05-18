@@ -114,6 +114,106 @@ typedef enum {
 
 @implementation RMIntroViewController
 
+static NSArray<NSString *> *RMIntroLocalizationKeys(void)
+{
+    static NSArray<NSString *> *keys;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        keys = @[
+            @"Tour.Title1",
+            @"Tour.Title2",
+            @"Tour.Title3",
+            @"Tour.Title4",
+            @"Tour.Text1",
+            @"Tour.Text2",
+            @"Tour.Text3",
+            @"Tour.Text4",
+            @"Tour.StartButton"
+        ];
+    });
+    return keys;
+}
+
+static NSString *RMIntroLanguageCodeFromPreferredLanguage(NSString *preferredLanguage)
+{
+    if (preferredLanguage.length == 0) {
+        return @"en";
+    }
+    NSString *normalized = [[preferredLanguage stringByReplacingOccurrencesOfString:@"_" withString:@"-"] lowercaseString];
+    NSString *baseLanguage = [[[normalized componentsSeparatedByString:@"-"] firstObject] lowercaseString];
+    if (baseLanguage.length == 0) {
+        return @"en";
+    }
+    return baseLanguage;
+}
+
+static NSBundle *RMIntroLocalizationResourceBundle(void)
+{
+    static NSBundle *bundle;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSBundle *classBundle = [NSBundle bundleForClass:[RMIntroViewController class]];
+        NSString *bundlePath = [classBundle pathForResource:@"RMIntroResourcesBundle" ofType:@"bundle"];
+        if (bundlePath.length == 0) {
+            bundlePath = [[NSBundle mainBundle] pathForResource:@"RMIntroResourcesBundle" ofType:@"bundle"];
+        }
+        if (bundlePath.length == 0) {
+            for (NSBundle *frameworkBundle in [NSBundle allFrameworks]) {
+                bundlePath = [frameworkBundle pathForResource:@"RMIntroResourcesBundle" ofType:@"bundle"];
+                if (bundlePath.length != 0) {
+                    break;
+                }
+            }
+        }
+        if (bundlePath.length != 0) {
+            NSBundle *resolvedBundle = [NSBundle bundleWithPath:bundlePath];
+            bundle = resolvedBundle != nil ? resolvedBundle : classBundle;
+        } else {
+            bundle = classBundle;
+        }
+    });
+    return bundle;
+}
+
+static NSDictionary<NSString *, NSString *> *RMIntroLocalizedStrings(NSString *preferredLanguage)
+{
+    NSBundle *resourceBundle = RMIntroLocalizationResourceBundle();
+    NSString *languageCode = RMIntroLanguageCodeFromPreferredLanguage(preferredLanguage);
+    
+    NSBundle *languageBundle = nil;
+    NSString *languagePath = [resourceBundle pathForResource:languageCode ofType:@"lproj"];
+    if (languagePath.length != 0) {
+        languageBundle = [NSBundle bundleWithPath:languagePath];
+    }
+    
+    NSBundle *fallbackBundle = nil;
+    NSString *fallbackPath = [resourceBundle pathForResource:@"en" ofType:@"lproj"];
+    if (fallbackPath.length != 0) {
+        fallbackBundle = [NSBundle bundleWithPath:fallbackPath];
+    } else {
+        fallbackBundle = resourceBundle;
+    }
+    
+    NSMutableDictionary<NSString *, NSString *> *result = [[NSMutableDictionary alloc] init];
+    for (NSString *key in RMIntroLocalizationKeys()) {
+        NSString *value = nil;
+        if (languageBundle != nil) {
+            value = [languageBundle localizedStringForKey:key value:nil table:@"RMIntro"];
+            if (value.length == 0 || [value isEqualToString:key]) {
+                value = nil;
+            }
+        }
+        if (value == nil) {
+            value = [fallbackBundle localizedStringForKey:key value:nil table:@"RMIntro"];
+            if (value.length == 0 || [value isEqualToString:key]) {
+                value = key;
+            }
+        }
+        result[key] = value;
+    }
+    return result;
+}
+
 - (instancetype)initWithBackgroundColor:(UIColor *)backgroundColor primaryColor:(UIColor *)primaryColor buttonColor:(UIColor *)buttonColor accentColor:(UIColor *)accentColor regularDotColor:(UIColor *)regularDotColor highlightedDotColor:(UIColor *)highlightedDotColor suggestedLocalizationSignal:(SSignal *)suggestedLocalizationSignal
 {
     self = [super init];
@@ -128,41 +228,18 @@ typedef enum {
         _regularDotColor = regularDotColor;
         _highlightedDotColor = highlightedDotColor;
                 
-        NSArray<NSString *> *stringKeys = @[
-            @"Tour.Title1",
-            @"Tour.Title2",
-            @"Tour.Title3",
-            @"Tour.Title4",
-            @"Tour.Title5",
-            @"Tour.Title6",
-            @"Tour.Text1",
-            @"Tour.Text2",
-            @"Tour.Text3",
-            @"Tour.Text4",
-            @"Tour.Text5",
-            @"Tour.Text6",
-            @"Tour.StartButton"
-        ];
+        NSString *preferredLanguage = [NSLocale preferredLanguages].firstObject;
+        _englishStrings = RMIntroLocalizedStrings(preferredLanguage);
         
-        NSMutableDictionary *englishStrings = [[NSMutableDictionary alloc] init];
-        NSBundle *bundle = [NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:@"en" ofType:@"lproj"]];
-        for (NSString *key in stringKeys) {
-            if (bundle != nil) {
-                NSString *value = [bundle localizedStringForKey:key value:key table:nil];
-                if (value != nil) {
-                    englishStrings[key] = value;
-                } else {
-                    englishStrings[key] = key;
-                }
-            } else {
-                englishStrings[key] = key;
-            }
-        }
-        _englishStrings = englishStrings;
-        
-        _headlines = @[ _englishStrings[@"Tour.Title1"], _englishStrings[@"Tour.Title2"],  _englishStrings[@"Tour.Title6"], _englishStrings[@"Tour.Title3"], _englishStrings[@"Tour.Title4"], _englishStrings[@"Tour.Title5"]];
-        _descriptions = @[_englishStrings[@"Tour.Text1"], _englishStrings[@"Tour.Text2"],  _englishStrings[@"Tour.Text6"], _englishStrings[@"Tour.Text3"], _englishStrings[@"Tour.Text4"], _englishStrings[@"Tour.Text5"]];
-        
+        _headlines = @[ _englishStrings[@"Tour.Title1"],
+                        _englishStrings[@"Tour.Title2"],
+                        _englishStrings[@"Tour.Title3"],
+                        _englishStrings[@"Tour.Title4"]];
+        _descriptions = @[_englishStrings[@"Tour.Text1"],
+                          _englishStrings[@"Tour.Text2"],
+                          _englishStrings[@"Tour.Text3"],
+                          _englishStrings[@"Tour.Text4"]];
+
         __weak RMIntroViewController *weakSelf = self;
         _didEnterBackgroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(__unused NSNotification *notification)
         {
@@ -383,7 +460,7 @@ typedef enum {
     _pageControl = [[UIPageControl alloc] init];
     _pageControl.autoresizingMask = UIViewAutoresizingFlexibleBottomMargin;
     _pageControl.userInteractionEnabled = false;
-    [_pageControl setNumberOfPages:6];
+    [_pageControl setNumberOfPages:(int)_headlines.count];
     _pageControl.pageIndicatorTintColor = _regularDotColor;
     _pageControl.currentPageIndicatorTintColor = _highlightedDotColor;
     [_wrapperView addSubview:_pageControl];
@@ -624,18 +701,11 @@ typedef enum {
     }
     set_intro_background_color(red, green, blue);
     
-    set_telegram_textures(setup_texture(@"telegram_sphere.png", color), setup_texture(@"telegram_plane1.png", color));
-    
-    set_ic_textures(setup_texture(@"ic_bubble_dot.png", color), setup_texture(@"ic_bubble.png", color), setup_texture(@"ic_cam_lens.png", color), setup_texture(@"ic_cam.png", color), setup_texture(@"ic_pencil.png", color), setup_texture(@"ic_pin.png", color), setup_texture(@"ic_smile_eye.png", color), setup_texture(@"ic_smile.png", color), setup_texture(@"ic_videocam.png", color));
-    
-    set_fast_textures(setup_texture(@"fast_body.png", color), setup_texture(@"fast_spiral.png", color), setup_texture(@"fast_arrow.png", color), setup_texture(@"fast_arrow_shadow.png", color));
-    
-    set_free_textures(setup_texture(@"knot_up1.png", color), setup_texture(@"knot_down.png", color));
-    
-    set_powerful_textures(setup_texture(@"powerful_mask.png", color), setup_texture(@"powerful_star.png", color), setup_texture(@"powerful_infinity.png", color), setup_texture(@"powerful_infinity_white.png", color));
-    
-    set_private_textures(setup_texture(@"private_door.png", color), setup_texture(@"private_screw.png", color));
-    
+    set_vpGram_key_textures(setup_texture(@"Intro_1.png", color));
+    set_vpGram_cube_textures(setup_texture(@"Intro_2.png", color));
+    set_vpGram_shield_textures(setup_texture(@"Intro_3.png", color));
+    set_vpGram_cube_in_chair_textures(setup_texture(@"Intro_4.png", color));
+
     on_surface_created();
     on_surface_changed(200, 200, 1, 0,0,0,0,0);
 }
@@ -688,7 +758,9 @@ NSInteger _current_page_end;
                 _currentPage--;
         }
         
-        _currentPage = MAX(0, MIN(5, _currentPage));
+        int maxPage = (int)_pageControl.numberOfPages - 1;
+        if (maxPage < 0) maxPage = 0;
+        _currentPage = MAX(0, MIN(maxPage, _currentPage));
         _current_page_end = _currentPage;
     }
     else

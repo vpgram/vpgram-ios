@@ -24,7 +24,7 @@ swift_library(
         "//submodules/WebPBinding:WebPBinding",
         "//submodules/AppBundle:AppBundle",
         "//submodules/MusicAlbumArtResources:MusicAlbumArtResources",
-        "//submodules/Svg/LegacyImpl",
+        "//submodules/Svg:Svg",
         "//submodules/Utils/RangeSet:RangeSet",
         "//submodules/ImageCompression",
     ],

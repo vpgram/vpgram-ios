@@ -291,6 +291,10 @@ final class CallListControllerNode: ASDisplayNode {
         self.edgeEffectView = EdgeEffectView()
         
         super.init()
+
+        if ReviewDemoData.isDemoModeEnabled() {
+            let _ = ensureReviewDemoData(account: context.account).startStandalone()
+        }
         
         self.setViewBlock({
             return UITracingLayerView()
