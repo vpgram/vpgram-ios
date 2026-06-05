@@ -39,6 +39,11 @@ available_appcenter_targets = [
 
 appcenter_targets = available_appcenter_targets if telegram_bundle_id in internal_bundle_ids else []
 
+firebase_targets = [
+    "@swiftpkg_firebase_ios_sdk//:FirebaseCore",
+    "@swiftpkg_firebase_ios_sdk//:FirebaseCrashlytics",
+]
+
 swift_library(
     name = "TelegramUI",
     module_name = "TelegramUI",
@@ -220,7 +225,7 @@ swift_library(
         "//submodules/ItemListVenueItem:ItemListVenueItem",
         "//submodules/SemanticStatusNode:SemanticStatusNode",
         "//submodules/AccountUtils:AccountUtils",
-        "//submodules/Svg:Svg",
+        "//submodules/Svg/LegacyImpl",
         "//submodules/ManagedAnimationNode:ManagedAnimationNode",
         "//submodules/TooltipUI:TooltipUI",
         "//submodules/ListMessageItem:ListMessageItem",
@@ -523,12 +528,13 @@ swift_library(
         "//submodules/TelegramUI/Components/ChatParticipantRightsScreen",
         "//submodules/TelegramUI/Components/PeerInfo/PeerCopyProtectionInfoScreen",
         "//submodules/TelegramUI/Components/Chat/ChatRankInfoScreen",
+        "//submodules/TelegramUI/Components/PollStatsScreen",
         "//submodules/TelegramUI/Components/RankChatPreviewItem",
         "//submodules/TelegramUI/Components/TextProcessingScreen",
         "//submodules/TelegramUI/Components/CreateBotScreen",
     ] + select({
-        "@build_bazel_rules_apple//apple:ios_arm64": appcenter_targets,
-        "//build-system:ios_sim_arm64": [],
+        "@build_bazel_rules_apple//apple:ios_arm64": appcenter_targets + firebase_targets,
+        "//build-system:ios_sim_arm64": firebase_targets,
     }),
     visibility = [
         "//visibility:public",

@@ -591,9 +591,9 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "VzdMAwv8Gg4bcR1es6FFMgUXwqRxv5y+Ltf5NdYw2hI=",
-        "usagesDigest": "qQ6UbMpgrp6JY3HWSoGSh0Q9WRPdrGfMaxve0gtxEFI=",
+        "usagesDigest": "MhPVEwXclGSKNon7pkK8dNSmUzDn2Hy72EZHR13nAq0=",
         "recordedFileInputs": {
-          "@@//Package.resolved": "97e4a6d21d6e0ad607d227009ae674176378e133e705ee6c279c5d8e31a4eb6a"
+          "@@//Package.resolved": "a44a9f4957d61425c6826528c2fc4d9b3201319761ad56e0ed26106b3ca9c275"
         },
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -603,6 +603,29 @@
             "attributes": {
               "env": {},
               "package": "/Package.swift"
+            }
+          },
+          "swiftpkg_firebase_ios_sdk": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_firebase_ios_sdk",
+              "commit": "fdc352fabaf5916e7faa1f96ad02b1957e93e5a5",
+              "remote": "https://github.com/firebase/firebase-ios-sdk.git",
+              "version": "11.15.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": true,
+              "replace_scm_with_registry": false
             }
           },
           "swiftpkg_tunnelkit": {
@@ -652,6 +675,259 @@
               "replace_scm_with_registry": false
             }
           },
+          "swiftpkg_abseil_cpp_binary": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_abseil_cpp_binary",
+              "commit": "bbe8b69694d7873315fd3a4ad41efe043e1c07c5",
+              "remote": "https://github.com/google/abseil-cpp-binary.git",
+              "version": "1.2024072200.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_app_check": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_app_check",
+              "commit": "61b85103a1aeed8218f17c794687781505fbbef5",
+              "remote": "https://github.com/google/app-check.git",
+              "version": "11.2.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_google_ads_on_device_conversion_ios_sdk": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_google_ads_on_device_conversion_ios_sdk",
+              "commit": "a2d0f1f1666de591eb1a811f40b1706f5c63a2ed",
+              "remote": "https://github.com/googleads/google-ads-on-device-conversion-ios-sdk",
+              "version": "2.3.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_googleappmeasurement": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_googleappmeasurement",
+              "commit": "45ce435e9406d3c674dd249a042b932bee006f60",
+              "remote": "https://github.com/google/GoogleAppMeasurement.git",
+              "version": "11.15.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_googledatatransport": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_googledatatransport",
+              "commit": "617af071af9aa1d6a091d59a202910ac482128f9",
+              "remote": "https://github.com/google/GoogleDataTransport.git",
+              "version": "10.1.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_googleutilities": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_googleutilities",
+              "commit": "60da361632d0de02786f709bdc0c4df340f7613e",
+              "remote": "https://github.com/google/GoogleUtilities.git",
+              "version": "8.1.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_grpc_binary": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_grpc_binary",
+              "commit": "75b31c842f664a0f46a2e590a570e370249fd8f6",
+              "remote": "https://github.com/google/grpc-binary.git",
+              "version": "1.69.1",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_gtm_session_fetcher": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_gtm_session_fetcher",
+              "commit": "c756a29784521063b6a1202907e2cc47f41b667c",
+              "remote": "https://github.com/google/gtm-session-fetcher.git",
+              "version": "4.5.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_interop_ios_for_google_sdks": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_interop_ios_for_google_sdks",
+              "commit": "040d087ac2267d2ddd4cca36c757d1c6a05fdbfe",
+              "remote": "https://github.com/google/interop-ios-for-google-sdks.git",
+              "version": "101.0.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_leveldb": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_leveldb",
+              "commit": "a0bc79961d7be727d258d33d5a6b2f1023270ba1",
+              "remote": "https://github.com/firebase/leveldb.git",
+              "version": "1.22.5",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_nanopb": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_nanopb",
+              "commit": "b7e1104502eca3a213b46303391ca4d3bc8ddec1",
+              "remote": "https://github.com/firebase/nanopb.git",
+              "version": "2.30910.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
           "swiftpkg_openssl_package": {
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
@@ -659,6 +935,52 @@
               "commit": "4db40e8f0bac4edd7b605cc692b924b558f0d125",
               "remote": "https://github.com/krzyzanowskim/OpenSSL-Package.git",
               "version": "3.6.1",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_promises": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_promises",
+              "commit": "540318ecedd63d883069ae7f1ed811a2df00b6ac",
+              "remote": "https://github.com/google/promises.git",
+              "version": "2.4.0",
+              "env": {},
+              "env_inherit": [],
+              "cached_json_directory": "",
+              "init_submodules": false,
+              "recursive_init_submodules": true,
+              "patch_args": [
+                "-p0"
+              ],
+              "patch_cmds": [],
+              "patch_cmds_win": [],
+              "patch_tool": "",
+              "patches": [],
+              "publicly_expose_all_targets": false,
+              "replace_scm_with_registry": false
+            }
+          },
+          "swiftpkg_swift_protobuf": {
+            "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
+            "attributes": {
+              "bazel_package_name": "swiftpkg_swift_protobuf",
+              "commit": "f6506eaa86ed2e01cb0ae14a75035b7fdbf0918f",
+              "remote": "https://github.com/apple/swift-protobuf.git",
+              "version": "1.38.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -701,6 +1023,7 @@
         },
         "moduleExtensionMetadata": {
           "explicitRootModuleDirectDeps": [
+            "swiftpkg_firebase_ios_sdk",
             "swiftpkg_tunnelkit",
             "swiftpkg_wireguard_apple",
             "swift_package"

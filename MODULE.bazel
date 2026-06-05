@@ -75,6 +75,10 @@ swift_deps = use_extension(
     "swift_deps",
 )
 swift_deps.configure_package(
+    name = "swiftpkg_firebase_ios_sdk",
+    publicly_expose_all_targets = True,
+)
+swift_deps.configure_package(
     name = "swiftpkg_tunnelkit",
     publicly_expose_all_targets = True,
 )
@@ -89,6 +93,7 @@ swift_deps.from_package(
 use_repo(
     swift_deps,
     "swift_package",
+    "swiftpkg_firebase_ios_sdk",
     "swiftpkg_tunnelkit",
     "swiftpkg_wireguard_apple",
 )

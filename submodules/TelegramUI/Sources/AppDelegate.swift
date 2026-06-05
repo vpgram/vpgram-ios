@@ -52,6 +52,14 @@ import AppCenter
 import AppCenterCrashes
 #endif
 
+#if canImport(FirebaseCore)
+import FirebaseCore
+#endif
+
+#if canImport(FirebaseCrashlytics)
+import FirebaseCrashlytics
+#endif
+
 private let handleVoipNotifications = false
 
 private var testIsLaunched = false
@@ -320,6 +328,299 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let regularDeviceToken = Promise<Data?>(nil)
     
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
+    
+    private let crashRecoveryStartupDelay: Double = 4.0
+    
+    private func activateSharedContexts(sharedContextSignal: Signal<(SharedApplicationContext, LoggingSettings), NoError>, accountManager: AccountManager<TelegramAccountManagerTypes>, launchStartTime: CFAbsoluteTime) {
+        self.sharedContextPromise.set(sharedContextSignal
+        |> mapToSignal { sharedApplicationContext, loggingSettings -> Signal<SharedApplicationContext, NoError> in
+            Logger.shared.logToFile = loggingSettings.logToFile
+            Logger.shared.logToConsole = loggingSettings.logToConsole
+            Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData
+            
+            return .single(sharedApplicationContext)
+        })
+            
+        self.context.set(self.sharedContextPromise.get()
+        |> deliverOnMainQueue
+        |> mapToSignal { sharedApplicationContext -> Signal<AuthorizedApplicationContext?, NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> map { primary, _, _ -> AccountContext? in
+                return primary
+            }
+            |> distinctUntilChanged(isEqual: { lhs, rhs in
+                if lhs !== rhs {
+                    return false
+                }
+                return true
+            })
+            |> mapToSignal { context -> Signal<(AccountContext, CallListSettings)?, NoError> in
+                return sharedApplicationContext.sharedContext.accountManager.transaction { transaction -> CallListSettings? in
+                    return transaction.getSharedData(ApplicationSpecificSharedDataKeys.callListSettings)?.get(CallListSettings.self)
+                }
+                |> reduceLeft(value: nil) { current, updated -> CallListSettings? in
+                    var result: CallListSettings?
+                    if let updated = updated {
+                        result = updated
+                    } else if let current = current {
+                        result = current
+                    }
+                    return result
+                }
+                |> map { callListSettings -> (AccountContext, CallListSettings)? in
+                    if let context = context {
+                        return (context, callListSettings ?? .defaultSettings)
+                    } else {
+                        return nil
+                    }
+                }
+            }
+            |> deliverOnMainQueue
+            |> map { accountAndSettings -> AuthorizedApplicationContext? in
+                return accountAndSettings.flatMap { context, callListSettings in
+                    return AuthorizedApplicationContext(sharedApplicationContext: sharedApplicationContext, mainWindow: self.mainWindow, context: context as! AccountContextImpl, accountManager: sharedApplicationContext.sharedContext.accountManager, showCallsTab: callListSettings.showTab, reinitializedNotificationSettings: {
+                        let _ = (self.context.get()
+                        |> take(1)
+                        |> deliverOnMainQueue).start(next: { context in
+                            if let context = context {
+                                self.registerForNotifications(context: context.context, authorize: false)
+                            }
+                        })
+                    })
+                }
+            }
+        })
+        
+        self.authContext.set(self.sharedContextPromise.get()
+        |> deliverOnMainQueue
+        |> mapToSignal { sharedApplicationContext -> Signal<UnauthorizedApplicationContext?, NoError> in
+            return sharedApplicationContext.sharedContext.activeAccountContexts
+            |> map { primary, accounts, auth -> (AccountContext?, UnauthorizedAccount, [AccountContext])? in
+                if let auth = auth {
+                    return (primary, auth, Array(accounts.map({ $0.1 })))
+                } else {
+                    return nil
+                }
+            }
+            |> distinctUntilChanged(isEqual: { lhs, rhs in
+                if lhs?.1 !== rhs?.1 {
+                    return false
+                }
+                return true
+            })
+            |> mapToSignal { authAndAccounts -> Signal<(UnauthorizedAccount, ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]))?, NoError> in
+                if let (primary, auth, accounts) = authAndAccounts {
+                    let phoneNumbers = combineLatest(accounts.map { context -> Signal<(AccountRecordId, String, Bool)?, NoError> in
+                        return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+                        |> map { peer -> (AccountRecordId, String, Bool)? in
+                            if case let .user(user) = peer, let phone = user.phone {
+                                return (context.account.id, phone, context.account.testingEnvironment)
+                            } else {
+                                return nil
+                            }
+                        }
+                    })
+                    return phoneNumbers
+                    |> map { phoneNumbers -> (UnauthorizedAccount, ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]))? in
+                        var primaryNumber: (String, AccountRecordId, Bool)?
+                        if let primary = primary {
+                            for idAndNumber in phoneNumbers {
+                                if let (id, number, testingEnvironment) = idAndNumber, id == primary.account.id {
+                                    primaryNumber = (number, id, testingEnvironment)
+                                    break
+                                }
+                            }
+                        }
+                        return (auth, (primaryNumber, phoneNumbers.compactMap({ $0.flatMap({ ($0.1, $0.0, $0.2) }) })))
+                    }
+                } else {
+                    return .single(nil)
+                }
+            }
+            |> deliverOnMainQueue
+            |> map { accountAndSettings -> UnauthorizedApplicationContext? in
+                return accountAndSettings.flatMap { account, otherAccountPhoneNumbers in
+                    return UnauthorizedApplicationContext(apiId: self.buildConfig!.apiId, apiHash: self.buildConfig!.apiHash, sharedContext: sharedApplicationContext.sharedContext, account: account, otherAccountPhoneNumbers: otherAccountPhoneNumbers)
+                }
+            }
+        })
+        
+        let contextReadyDisposable = MetaDisposable()
+        
+        let startTime = CFAbsoluteTimeGetCurrent()
+        self.contextDisposable.set((self.context.get()
+        |> deliverOnMainQueue).start(next: { context in
+            print("Application: context took \(CFAbsoluteTimeGetCurrent() - startTime) to become available")
+            
+            var network: Network?
+            if let context = context {
+                network = context.context.account.network
+            }
+            
+            Logger.shared.log("App \(self.episodeId)", "received context \(String(describing: context)) account \(String(describing: context?.context.account.id)) network \(String(describing: network))")
+            
+            let firstTime = self.contextValue == nil
+            if let contextValue = self.contextValue {
+                contextValue.passcodeController?.dismiss()
+                contextValue.context.account.shouldExplicitelyKeepWorkerConnections.set(.single(false))
+                contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
+            }
+            self.contextValue = context
+            if let context = context {
+                setupLegacyComponents(context: context.context)
+                let isReady = context.isReady.get()
+                contextReadyDisposable.set((isReady
+                |> filter { $0 }
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { _ in
+                    let readyTime = CFAbsoluteTimeGetCurrent() - startTime
+                    if readyTime > 0.5 {
+                        print("Application: context took \(readyTime) to become ready")
+                    }
+                    print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
+
+                    self.mainWindow.debugAction = nil
+                    self.mainWindow.viewController = context.rootController
+                    
+                    if firstTime {
+                        let layer = context.rootController.view.layer
+                        layer.allowsGroupOpacity = true
+                        layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2, completion: { [weak layer] _ in
+                            if let layer = layer {
+                                layer.allowsGroupOpacity = false
+                            }
+                        })
+                    }
+                    self.mainWindow.topLevelOverlayControllers = [context.sharedApplicationContext.overlayMediaController, context.notificationController]
+                    (context.context.sharedContext as? SharedAccountContextImpl)?.notificationController = context.notificationController
+                    var authorizeNotifications = true
+                    if #available(iOS 10.0, *) {
+                        authorizeNotifications = false
+                    }
+                    self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
+                    
+                    self.resetIntentsIfNeeded(context: context.context)
+
+                    self.ensureAuthorizedVPNIfNeeded()
+                }))
+            } else {
+                self.mainWindow.viewController = nil
+                self.mainWindow.topLevelOverlayControllers = []
+                contextReadyDisposable.set(nil)
+            }
+        }))
+        
+        let authContextReadyDisposable = MetaDisposable()
+        
+        self.authContextDisposable.set((self.authContext.get()
+        |> deliverOnMainQueue).start(next: { context in
+            var network: Network?
+            if let context = context {
+                network = context.account.network
+            }
+            
+            Logger.shared.log("App \(self.episodeId)", "received auth context \(String(describing: context)) account \(String(describing: context?.account.id)) network \(String(describing: network))")
+            
+            if let authContextValue = self.authContextValue {
+                authContextValue.account.shouldBeServiceTaskMaster.set(.single(.never))
+                if authContextValue.authorizationCompleted {
+                    let accountId = authContextValue.account.id
+                    let _ = (self.context.get()
+                    |> filter { context in
+                        return context?.context.account.id == accountId
+                    }
+                    |> take(1)
+                    |> timeout(4.0, queue: .mainQueue(), alternate: .complete())
+                    |> deliverOnMainQueue).start(completed: {
+                        Queue.mainQueue().after(0.75) {
+                            authContextValue.rootController.view.endEditing(true)
+                            authContextValue.rootController.dismiss()
+                        }
+                    })
+                } else {
+                    authContextValue.rootController.view.endEditing(true)
+                    authContextValue.rootController.dismiss()
+                }
+            }
+            self.authContextValue = context
+            if let context = context {
+                let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
+                
+                let progressSignal = Signal<Never, NoError> { [weak self] subscriber in
+                    let statusController = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
+                    self?.mainWindow.present(statusController, on: .root)
+                    return ActionDisposable { [weak statusController] in
+                        Queue.mainQueue().async() {
+                            statusController?.dismiss()
+                        }
+                    }
+                }
+                |> runOn(Queue.mainQueue())
+                |> delay(0.5, queue: Queue.mainQueue())
+                let progressDisposable = progressSignal.start()
+                
+                let isReady: Signal<Bool, NoError> = context.isReady.get()
+                authContextReadyDisposable.set((isReady
+                |> filter { $0 }
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { _ in
+                    progressDisposable.dispose()
+                    self.mainWindow.present(context.rootController, on: .root)
+                }))
+            } else {
+                authContextReadyDisposable.set(nil)
+            }
+        }))
+
+        let logoutDataSignal: Signal<(AccountManager, Set<PeerId>), NoError> = self.sharedContextPromise.get()
+        |> take(1)
+        |> mapToSignal { sharedContext -> Signal<(AccountManager<TelegramAccountManagerTypes>, Set<PeerId>), NoError> in
+            return sharedContext.sharedContext.activeAccountContexts
+            |> map { _, accounts, _ -> Set<PeerId> in
+                return Set(accounts.map { $0.1.account.peerId })
+            }
+            |> reduceLeft(value: Set<PeerId>()) { current, updated, emit in
+                if !current.isEmpty {
+                    emit(current.subtracting(current.intersection(updated)))
+                }
+                return updated
+            }
+            |> map { loggedOutAccountPeerIds -> (AccountManager<TelegramAccountManagerTypes>, Set<PeerId>) in
+                return (sharedContext.sharedContext.accountManager, loggedOutAccountPeerIds)
+            }
+        }
+
+        self.logoutDisposable.set(logoutDataSignal.start(next: { accountManager, loggedOutAccountPeerIds in
+            let _ = (updateIntentsSettingsInteractively(accountManager: accountManager) { current in
+                var updated = current
+                for peerId in loggedOutAccountPeerIds {
+                    deleteAllStoryDrafts(peerId: peerId)
+                    if peerId == updated.account {
+                        deleteAllSendMessageIntents()
+                        updated = updated.withUpdatedAccount(nil)
+                        break
+                    }
+                }
+                return updated
+            }).start()
+        }))
+    }
+    
+    private func activateSharedContextsWithCrashRecoveryIfNeeded(sharedContextSignal: Signal<(SharedApplicationContext, LoggingSettings), NoError>, accountManager: AccountManager<TelegramAccountManagerTypes>, launchStartTime: CFAbsoluteTime, shouldDelayStartupAfterCrash: Bool) {
+        guard shouldDelayStartupAfterCrash else {
+            self.activateSharedContexts(sharedContextSignal: sharedContextSignal, accountManager: accountManager, launchStartTime: launchStartTime)
+            return
+        }
+        
+        Logger.shared.log("App \(self.episodeId)", "Deferring shared context startup for \(self.crashRecoveryStartupDelay)s after previous crash")
+
+        Queue.mainQueue().after(self.crashRecoveryStartupDelay) {
+            #if canImport(FirebaseCrashlytics)
+            Crashlytics.crashlytics().log("Crash recovery delay completed. Activating shared contexts.")
+            #endif
+            self.activateSharedContexts(sharedContextSignal: sharedContextSignal, accountManager: accountManager, launchStartTime: launchStartTime)
+        }
+    }
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
@@ -1009,6 +1310,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         })
         
+        let shouldDelayStartupAfterCrash = self.configureFirebaseIfNeeded()
+        
         let accountManager = AccountManager<TelegramAccountManagerTypes>(basePath: rootPath + "/accounts-metadata", isTemporary: false, isReadOnly: false, useCaches: true, removeDatabaseOnError: true)
         self.accountManager = accountManager
 
@@ -1196,279 +1499,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return (sharedApplicationContext, transaction.getSharedData(SharedDataKeys.loggingSettings)?.get(LoggingSettings.self) ?? LoggingSettings.defaultSettings)
             }
         }
-        self.sharedContextPromise.set(sharedContextSignal
-        |> mapToSignal { sharedApplicationContext, loggingSettings -> Signal<SharedApplicationContext, NoError> in
-            Logger.shared.logToFile = loggingSettings.logToFile
-            Logger.shared.logToConsole = loggingSettings.logToConsole
-            Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData
-            
-            return .single(sharedApplicationContext)
-        })
-            
-        self.context.set(self.sharedContextPromise.get()
-        |> deliverOnMainQueue
-        |> mapToSignal { sharedApplicationContext -> Signal<AuthorizedApplicationContext?, NoError> in
-            return sharedApplicationContext.sharedContext.activeAccountContexts
-            |> map { primary, _, _ -> AccountContext? in
-                return primary
-            }
-            |> distinctUntilChanged(isEqual: { lhs, rhs in
-                if lhs !== rhs {
-                    return false
-                }
-                return true
-            })
-            |> mapToSignal { context -> Signal<(AccountContext, CallListSettings)?, NoError> in
-                return sharedApplicationContext.sharedContext.accountManager.transaction { transaction -> CallListSettings? in
-                    return transaction.getSharedData(ApplicationSpecificSharedDataKeys.callListSettings)?.get(CallListSettings.self)
-                }
-                |> reduceLeft(value: nil) { current, updated -> CallListSettings? in
-                    var result: CallListSettings?
-                    if let updated = updated {
-                        result = updated
-                    } else if let current = current {
-                        result = current
-                    }
-                    return result
-                }
-                |> map { callListSettings -> (AccountContext, CallListSettings)? in
-                    if let context = context {
-                        return (context, callListSettings ?? .defaultSettings)
-                    } else {
-                        return nil
-                    }
-                }
-            }
-            |> deliverOnMainQueue
-            |> map { accountAndSettings -> AuthorizedApplicationContext? in
-                return accountAndSettings.flatMap { context, callListSettings in
-                    return AuthorizedApplicationContext(sharedApplicationContext: sharedApplicationContext, mainWindow: self.mainWindow, context: context as! AccountContextImpl, accountManager: sharedApplicationContext.sharedContext.accountManager, showCallsTab: callListSettings.showTab, reinitializedNotificationSettings: {
-                        let _ = (self.context.get()
-                        |> take(1)
-                        |> deliverOnMainQueue).start(next: { context in
-                            if let context = context {
-                                self.registerForNotifications(context: context.context, authorize: false)
-                            }
-                        })
-                    })
-                }
-            }
-        })
-        
-        self.authContext.set(self.sharedContextPromise.get()
-        |> deliverOnMainQueue
-        |> mapToSignal { sharedApplicationContext -> Signal<UnauthorizedApplicationContext?, NoError> in
-            return sharedApplicationContext.sharedContext.activeAccountContexts
-            |> map { primary, accounts, auth -> (AccountContext?, UnauthorizedAccount, [AccountContext])? in
-                if let auth = auth {
-                    return (primary, auth, Array(accounts.map({ $0.1 })))
-                } else {
-                    return nil
-                }
-            }
-            |> distinctUntilChanged(isEqual: { lhs, rhs in
-                if lhs?.1 !== rhs?.1 {
-                    return false
-                }
-                return true
-            })
-            |> mapToSignal { authAndAccounts -> Signal<(UnauthorizedAccount, ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]))?, NoError> in
-                if let (primary, auth, accounts) = authAndAccounts {
-                    let phoneNumbers = combineLatest(accounts.map { context -> Signal<(AccountRecordId, String, Bool)?, NoError> in
-                        return context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
-                        |> map { peer -> (AccountRecordId, String, Bool)? in
-                            if case let .user(user) = peer, let phone = user.phone {
-                                return (context.account.id, phone, context.account.testingEnvironment)
-                            } else {
-                                return nil
-                            }
-                        }
-                    })
-                    return phoneNumbers
-                    |> map { phoneNumbers -> (UnauthorizedAccount, ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)]))? in
-                        var primaryNumber: (String, AccountRecordId, Bool)?
-                        if let primary = primary {
-                            for idAndNumber in phoneNumbers {
-                                if let (id, number, testingEnvironment) = idAndNumber, id == primary.account.id {
-                                    primaryNumber = (number, id, testingEnvironment)
-                                    break
-                                }
-                            }
-                        }
-                        return (auth, (primaryNumber, phoneNumbers.compactMap({ $0.flatMap({ ($0.1, $0.0, $0.2) }) })))
-                    }
-                } else {
-                    return .single(nil)
-                }
-            }
-            |> deliverOnMainQueue
-            |> map { accountAndSettings -> UnauthorizedApplicationContext? in
-                return accountAndSettings.flatMap { account, otherAccountPhoneNumbers in
-                    return UnauthorizedApplicationContext(apiId: buildConfig.apiId, apiHash: buildConfig.apiHash, sharedContext: sharedApplicationContext.sharedContext, account: account, otherAccountPhoneNumbers: otherAccountPhoneNumbers)
-                }
-            }
-        })
-        
-        let contextReadyDisposable = MetaDisposable()
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        self.contextDisposable.set((self.context.get()
-        |> deliverOnMainQueue).start(next: { context in
-            print("Application: context took \(CFAbsoluteTimeGetCurrent() - startTime) to become available")
-            
-            var network: Network?
-            if let context = context {
-                network = context.context.account.network
-            }
-            
-            Logger.shared.log("App \(self.episodeId)", "received context \(String(describing: context)) account \(String(describing: context?.context.account.id)) network \(String(describing: network))")
-            
-            let firstTime = self.contextValue == nil
-            if let contextValue = self.contextValue {
-                contextValue.passcodeController?.dismiss()
-                contextValue.context.account.shouldExplicitelyKeepWorkerConnections.set(.single(false))
-                contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
-            }
-            self.contextValue = context
-            if let context = context {
-                setupLegacyComponents(context: context.context)
-                let isReady = context.isReady.get()
-                contextReadyDisposable.set((isReady
-                |> filter { $0 }
-                |> take(1)
-                |> deliverOnMainQueue).start(next: { _ in
-                    let readyTime = CFAbsoluteTimeGetCurrent() - startTime
-                    if readyTime > 0.5 {
-                        print("Application: context took \(readyTime) to become ready")
-                    }
-                    print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
-
-                    self.mainWindow.debugAction = nil
-                    self.mainWindow.viewController = context.rootController
-                    
-                    if firstTime {
-                        let layer = context.rootController.view.layer
-                        layer.allowsGroupOpacity = true
-                        layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2, completion: { [weak layer] _ in
-                            if let layer = layer {
-                                layer.allowsGroupOpacity = false
-                            }
-                        })
-                    }
-                    self.mainWindow.topLevelOverlayControllers = [context.sharedApplicationContext.overlayMediaController, context.notificationController]
-                    (context.context.sharedContext as? SharedAccountContextImpl)?.notificationController = context.notificationController
-                    var authorizeNotifications = true
-                    if #available(iOS 10.0, *) {
-                        authorizeNotifications = false
-                    }
-                    self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
-                    
-                    self.resetIntentsIfNeeded(context: context.context)
-
-                    self.ensureAuthorizedVPNIfNeeded()
-                }))
-            } else {
-                self.mainWindow.viewController = nil
-                self.mainWindow.topLevelOverlayControllers = []
-                contextReadyDisposable.set(nil)
-            }
-        }))
-        
-        let authContextReadyDisposable = MetaDisposable()
-        
-        self.authContextDisposable.set((self.authContext.get()
-        |> deliverOnMainQueue).start(next: { context in
-            var network: Network?
-            if let context = context {
-                network = context.account.network
-            }
-            
-            Logger.shared.log("App \(self.episodeId)", "received auth context \(String(describing: context)) account \(String(describing: context?.account.id)) network \(String(describing: network))")
-            
-            if let authContextValue = self.authContextValue {
-                authContextValue.account.shouldBeServiceTaskMaster.set(.single(.never))
-                if authContextValue.authorizationCompleted {
-                    let accountId = authContextValue.account.id
-                    let _ = (self.context.get()
-                    |> filter { context in
-                        return context?.context.account.id == accountId
-                    }
-                    |> take(1)
-                    |> timeout(4.0, queue: .mainQueue(), alternate: .complete())
-                    |> deliverOnMainQueue).start(completed: {
-                        Queue.mainQueue().after(0.75) {
-                            authContextValue.rootController.view.endEditing(true)
-                            authContextValue.rootController.dismiss()
-                        }
-                    })
-                } else {
-                    authContextValue.rootController.view.endEditing(true)
-                    authContextValue.rootController.dismiss()
-                }
-            }
-            self.authContextValue = context
-            if let context = context {
-                let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
-                
-                let progressSignal = Signal<Never, NoError> { [weak self] subscriber in
-                    let statusController = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
-                    self?.mainWindow.present(statusController, on: .root)
-                    return ActionDisposable { [weak statusController] in
-                        Queue.mainQueue().async() {
-                            statusController?.dismiss()
-                        }
-                    }
-                }
-                |> runOn(Queue.mainQueue())
-                |> delay(0.5, queue: Queue.mainQueue())
-                let progressDisposable = progressSignal.start()
-                
-                let isReady: Signal<Bool, NoError> = context.isReady.get()
-                authContextReadyDisposable.set((isReady
-                |> filter { $0 }
-                |> take(1)
-                |> deliverOnMainQueue).start(next: { _ in
-                    progressDisposable.dispose()
-                    self.mainWindow.present(context.rootController, on: .root)
-                }))
-            } else {
-                authContextReadyDisposable.set(nil)
-            }
-        }))
-
-
-        let logoutDataSignal: Signal<(AccountManager, Set<PeerId>), NoError> = self.sharedContextPromise.get()
-        |> take(1)
-        |> mapToSignal { sharedContext -> Signal<(AccountManager<TelegramAccountManagerTypes>, Set<PeerId>), NoError> in
-            return sharedContext.sharedContext.activeAccountContexts
-            |> map { _, accounts, _ -> Set<PeerId> in
-                return Set(accounts.map { $0.1.account.peerId })
-            }
-            |> reduceLeft(value: Set<PeerId>()) { current, updated, emit in
-                if !current.isEmpty {
-                    emit(current.subtracting(current.intersection(updated)))
-                }
-                return updated
-            }
-            |> map { loggedOutAccountPeerIds -> (AccountManager<TelegramAccountManagerTypes>, Set<PeerId>) in
-                return (sharedContext.sharedContext.accountManager, loggedOutAccountPeerIds)
-            }
-        }
-
-        self.logoutDisposable.set(logoutDataSignal.start(next: { accountManager, loggedOutAccountPeerIds in
-            let _ = (updateIntentsSettingsInteractively(accountManager: accountManager) { current in
-                var updated = current
-                for peerId in loggedOutAccountPeerIds {
-                    deleteAllStoryDrafts(peerId: peerId)
-                    if peerId == updated.account {
-                        deleteAllSendMessageIntents()
-                        updated = updated.withUpdatedAccount(nil)
-                        break
-                    }
-                }
-                return updated
-            }).start()
-        }))
+        self.activateSharedContextsWithCrashRecoveryIfNeeded(sharedContextSignal: sharedContextSignal, accountManager: accountManager, launchStartTime: launchStartTime, shouldDelayStartupAfterCrash: shouldDelayStartupAfterCrash)
         
         self.resetBadge()
         
@@ -1690,10 +1721,38 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }))
             }
         })
-
         return true
     }
-    
+
+    private func configureFirebaseIfNeeded() -> Bool {
+        #if canImport(FirebaseCore)
+        if FirebaseApp.app() == nil {
+            var configured = false
+            for bundle in [Bundle.main, Bundle(for: AppDelegate.self)] {
+                if let path = bundle.path(forResource: "GoogleService-Info", ofType: "plist"),
+                   let options = FirebaseOptions(contentsOfFile: path) {
+                    FirebaseApp.configure(options: options)
+                    configured = true
+                    break
+                }
+            }
+            if !configured {
+                assertionFailure("GoogleService-Info.plist is missing. Firebase is not configured.")
+                Logger.shared.log("App \(self.episodeId)", "Firebase not configured: missing GoogleService-Info.plist")
+            }
+        }
+        #if canImport(FirebaseCrashlytics)
+        let crashlytics = Crashlytics.crashlytics()
+        if crashlytics.didCrashDuringPreviousExecution() {
+            crashlytics.log("Detected previous execution crash. Deferring shared context startup.")
+            Logger.shared.log("App \(self.episodeId)", "Crash recovery mode enabled for startup")
+            return true
+        }
+        #endif
+        #endif
+        return false
+    }
+
     private var backgroundSessionSourceDataDisposables: [String: Disposable] = [:]
     private var backgroundUploadResultSubscribers: [String: Bag<(String?) -> Void>] = [:]
     

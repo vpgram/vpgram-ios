@@ -1026,6 +1026,7 @@ ios_extension(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Share.mobileprovision",
     }),
     deps = [":ShareExtensionLib"],
@@ -1133,6 +1134,7 @@ ios_extension(
     #ipa_post_processor = ":SetMinOsVersionNotificationContentExtension",
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:NotificationContent.mobileprovision",
     }),
     deps = [":NotificationContentExtensionLib"],
@@ -1239,6 +1241,7 @@ ios_extension(
     #provides_main = True,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Widget.mobileprovision",
     }),
     deps = [
@@ -1371,6 +1374,7 @@ ios_extension(
     #ipa_post_processor = ":SetMinOsVersionIntentsExtension",
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Intents.mobileprovision",
     }),
     deps = [":IntentsExtensionLib"],
@@ -1466,6 +1470,7 @@ ios_extension(
     #ipa_post_processor = ":SetMinOsVersionBroadcastUploadExtension",
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:BroadcastUpload.mobileprovision",
     }),
     deps = [":BroadcastUploadExtensionLib"],
@@ -1526,6 +1531,7 @@ ios_extension(
     minimum_os_version = minimum_os_version, # maintain the same minimum OS version across extensions
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:NotificationService.mobileprovision",
     }),
     deps = ["//Telegram/NotificationService:NotificationServiceExtensionLib"],
@@ -1640,7 +1646,6 @@ plist_fragment(
     </array>
     <key>UIAppFonts</key>
     <array>
-        <string>SFCompactRounded-Semibold.otf</string>
         <string>AremacFS-Regular.otf</string>
         <string>AremacFS-Semibold.otf</string>
     </array>
@@ -1792,6 +1797,7 @@ ios_extension(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": ":PacketTunnelWG_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:PacketTunnelWG.mobileprovision",
     }),
     entitlements = ":PacketTunnelWGEntitlements.entitlements",
@@ -1825,6 +1831,7 @@ ios_application(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": ":Telegram_xcode_profile" if telegram_use_xcode_managed_codesigning else "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = ":TelegramEntitlements.entitlements",
@@ -1938,6 +1945,7 @@ ios_application(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = ":TelegramEntitlements.entitlements",
@@ -1981,6 +1989,7 @@ ios_application(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = ":TelegramEntitlements.entitlements",
@@ -2006,6 +2015,7 @@ ios_application(
     minimum_os_version = minimum_os_version,
     provisioning_profile = select({
         ":disableProvisioningProfilesSetting": None,
+        "//build-system:ios_sim_arm64": None,
         "//conditions:default": "@build_configuration//provisioning:Telegram.mobileprovision",
     }),
     entitlements = ":TelegramEntitlements.entitlements",

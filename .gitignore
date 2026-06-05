@@ -78,6 +78,11 @@ xcode-files
 .bsp/**
 .sourcekit-lsp/**
 /.claude/
+**/.claude/settings.local.json
+**/.vscode/launch.json
 /buildbox/*
 build-output/
+build-output-sim/
+.cache/
 submodules/VpnSDK/Config/VpnSDKConfig.local.json
+submodules/TelegramUI/Resources/GoogleService-Info.plist

@@ -13,24 +13,18 @@ python3 build-system/Make/Make.py \
   --xcodeManagedCodesigning
 ```
 
-## 2) Команда для App Store IPA в `build-output`
-
-Замени `BUILD_NUMBER` на нужный номер билда.
+## 2) Команда для App Store IPA + загрузка dSYM в Crashlytics
 
 ```bash
-python3 build-system/Make/Make.py \
-  --overrideXcodeVersion \
-  --cacheDir="$HOME/telegram-bazel-cache" \
-  build \
-  --configurationPath=build-system/appstore-configuration.json \
-  --codesigningInformationPath=build-input/codesigning \
-  --buildNumber=1 \
-  --appVersion=1.0.1 \
-  --configuration=release_arm64 \
-  --target=//Telegram:Telegram \
-  --outputBuildArtifactsPath=build-output
+BUILD_NUMBER=1 APP_VERSION=1.0.2 ./scripts/build_appstore_with_crashlytics.sh
 ```
 
-После успешной сборки файлы будут здесь:
+После успешной сборки и загрузки символов:
 - `build-output/Telegram.ipa`
 - `build-output/Telegram.DSYMs.zip`
+
+Если нужно загрузить dSYM отдельно для уже собранного архива:
+
+```bash
+./scripts/upload_crashlytics_dsyms.sh build-output
+```
