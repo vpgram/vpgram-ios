@@ -33,6 +33,7 @@ import PhoneNumberFormat
 import AttachmentUI
 import MinimizedContainer
 import BrowserUI
+import GlobalControlPanelsContext
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
@@ -60,6 +61,7 @@ final class UnauthorizedApplicationContext {
         
         authorizationCompleted = { [weak self] in
             self?.authorizationCompleted = true
+            VpGramReviewPromptManager.shared.markFirstSignInNow()
         }
         
         self.isReady.set(self.rootController.ready.get())

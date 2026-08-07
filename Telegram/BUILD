@@ -351,9 +351,9 @@ objc_library(
 swift_library(
     name = "Lib",
     module_name = "Lib",
-    srcs = glob([
+    srcs = [
         "Telegram-iOS/Application.swift",
-    ]),
+    ],
     data = [
         ":Icons",
         ":AppResources",
@@ -374,6 +374,7 @@ swift_library(
     deps = [
         "//submodules/TelegramUI:TelegramUI",
         "//third-party/boringssl:crypto",
+        "@swiftpkg_firebase_ios_sdk//:FirebaseAnalyticsWithoutAdIdSupport",
     ],
 )
 
@@ -447,6 +448,10 @@ official_apple_pay_merchants = [
 official_bundle_ids = [
     "ph.telegra.Telegraph",
     "org.telegram.Telegram-iOS",
+]
+
+communication_notifications_bundle_ids = official_bundle_ids + [
+    "click.vpgram.messenger",
 ]
 
 store_bundle_ids = [
@@ -533,7 +538,7 @@ official_communication_notifications_fragment = """
 <key>com.apple.developer.usernotifications.communication</key>
 <true/>
 """
-communication_notifications_fragment = official_communication_notifications_fragment if telegram_bundle_id in official_bundle_ids else ""
+communication_notifications_fragment = official_communication_notifications_fragment if telegram_bundle_id in communication_notifications_bundle_ids else ""
 
 official_notification_filtering_fragment = """
 <key>com.apple.developer.usernotifications.filtering</key>

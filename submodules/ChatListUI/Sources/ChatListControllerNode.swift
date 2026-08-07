@@ -1441,7 +1441,10 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                             self.effectiveContainerNode.currentItemNode.interaction?.openPhotoSetup()
                         case .accountFreeze:
                             self.effectiveContainerNode.currentItemNode.interaction?.openAccountFreezeInfo()
-                        case let .link(_, url, _, _):
+                        case let .link(id, url, _, _):
+                            if id == "VPGRAM_PUBLIC_CHANNEL" {
+                                let _ = self.context.engine.messages.handleTrackedChannelBannerTap().startStandalone()
+                            }
                             self.effectiveContainerNode.currentItemNode.interaction?.openUrl(url)
                         }
                     },

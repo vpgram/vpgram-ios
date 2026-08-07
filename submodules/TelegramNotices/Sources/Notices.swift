@@ -851,7 +851,7 @@ public struct ApplicationSpecificNotice {
     
     public static func getSetPublicChannelLink(accountManager: AccountManager<TelegramAccountManagerTypes>) -> Signal<Bool, NoError> {
         return accountManager.transaction { transaction -> Bool in
-            if let value = transaction.getNotice(ApplicationSpecificNoticeKeys.profileCallTips())?.get(ApplicationSpecificCounterNotice.self) {
+            if let value = transaction.getNotice(ApplicationSpecificNoticeKeys.setPublicChannelLink())?.get(ApplicationSpecificCounterNotice.self) {
                 return value.value < 1
             } else {
                 return true
@@ -862,7 +862,7 @@ public struct ApplicationSpecificNotice {
     public static func markAsSeenSetPublicChannelLink(accountManager: AccountManager<TelegramAccountManagerTypes>) -> Signal<Void, NoError> {
         return accountManager.transaction { transaction -> Void in
             if let entry = CodableEntry(ApplicationSpecificCounterNotice(value: 1)) {
-                transaction.setNotice(ApplicationSpecificNoticeKeys.profileCallTips(), entry)
+                transaction.setNotice(ApplicationSpecificNoticeKeys.setPublicChannelLink(), entry)
             }
         }
     }

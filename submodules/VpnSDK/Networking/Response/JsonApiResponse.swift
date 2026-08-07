@@ -39,7 +39,7 @@ public struct JsonApiResponse<T>: ApiResponse where T: Any & Sendable {
     ) -> JsonApiResponse<T> {
         JsonApiResponse<T>(
             endpoint: endpoint,
-            urlResponse: nil,
+            urlResponse: urlResponse,
             json: nil,
             error: error,
             metrics: metrics

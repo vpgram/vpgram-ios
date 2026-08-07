@@ -38,6 +38,7 @@ swift_library(
         ":VpnSDKResourcesBundle",
     ],
     deps = [
+        "//submodules/Firebase",
         "@swiftpkg_tunnelkit//:TunnelKit",
         "@swiftpkg_tunnelkit//:TunnelKitWireGuard",
     ],

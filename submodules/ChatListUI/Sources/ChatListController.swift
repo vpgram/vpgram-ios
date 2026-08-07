@@ -235,6 +235,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
     let globalControlPanelsContext: GlobalControlPanelsContext
     private(set) var globalControlPanelsContextState: GlobalControlPanelsContext.State?
     private var globalControlPanelsContextStateDisposable: Disposable?
+    private var vpGramReviewPromptStateDisposable: Disposable?
+    private var shouldPresentVpGramReviewPrompt = false
+    private weak var vpGramReviewPromptController: ViewController?
     
     public override func updateNavigationCustomData(_ data: Any?, progress: CGFloat, transition: ContainedViewLayoutTransition) {
         if self.isNodeLoaded {
@@ -779,6 +782,13 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
             self.globalControlPanelsContextState = state
             self.requestLayout(transition: .animated(duration: 0.4, curve: .spring))
         })
+        
+        self.vpGramReviewPromptStateDisposable = (VpGramReviewPromptManager.shared.state
+        |> deliverOnMainQueue).startStrict(next: { [weak self] state in
+            guard let self else { return }
+            self.shouldPresentVpGramReviewPrompt = state.shouldPresentPrompt
+            self.updateReviewPromptIfNeeded()
+        })
     }
 
     required public init(coder aDecoder: NSCoder) {
@@ -808,6 +818,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         self.preloadStorySubscriptionsDisposable?.dispose()
         self.storyProgressDisposable?.dispose()
         self.storiesPostingAvailabilityDisposable?.dispose()
+        self.vpGramReviewPromptStateDisposable?.dispose()
         self.sharedOpenStoryProgressDisposable.dispose()
         for (_, disposable) in self.preloadStoryResourceDisposables {
             disposable.dispose()
@@ -2362,6 +2373,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
         
         self.didAppear = true
         
+        if case .chatList(.root) = self.location {
+            VpGramReviewPromptManager.shared.handleAuthorizedUserAvailable()
+            self.updateReviewPromptIfNeeded()
+        }
+        
         self.chatListDisplayNode.mainContainerNode.updateEnableAdjacentFilterLoading(true)
         
         self.chatListDisplayNode.mainContainerNode.didBeginSelectingChats = { [weak self] in
@@ -2779,6 +2795,41 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController 
                 }
             }))
         }
+    }
+    
+    private func updateReviewPromptIfNeeded() {
+        guard self.didAppear,
+              case .chatList(.root) = self.location,
+              self.view.window != nil,
+              self.vpGramReviewPromptController == nil,
+              self.shouldPresentVpGramReviewPrompt else {
+            return
+        }
+        
+        let controller = VpGramReviewPromptScreen(
+            context: self.context,
+            onSkipInitial: { [weak self] in
+                self?.vpGramReviewPromptController = nil
+                VpGramReviewPromptManager.shared.handleInitialDismiss()
+            },
+            onReportIssue: { [weak self] in
+                self?.vpGramReviewPromptController = nil
+                VpGramReviewPromptManager.shared.handleProblemReport()
+                self?.context.sharedContext.applicationBindings.openUrl("https://forms.gle/HnCh3XpecZUeGMtW6")
+            },
+            onSkipAppStore: { [weak self] in
+                self?.vpGramReviewPromptController = nil
+                VpGramReviewPromptManager.shared.handleAppStoreDismiss()
+            },
+            onOpenAppStore: { [weak self] in
+                self?.vpGramReviewPromptController = nil
+                VpGramReviewPromptManager.shared.handleAppStoreOpen()
+                self?.context.sharedContext.applicationBindings.openAppStoreReviewPage()
+            }
+        )
+        VpGramReviewPromptManager.shared.markPromptPresentedNow()
+        self.vpGramReviewPromptController = controller
+        self.push(controller)
     }
     
     func dismissAllUndoControllers() {

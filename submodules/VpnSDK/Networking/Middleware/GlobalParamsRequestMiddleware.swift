@@ -27,7 +27,7 @@ public final class GlobalParamsRequestMiddleware: ApiClientRequestMiddleware {
             // usually looks like "en-US" or "zh-Hant-TW"
             updatedHeaders["X-Preferred-Lang"] = preferredLanguageCode
         }
-        updatedHeaders["X-Supported-Awg-Version"] = "1.5"
+        updatedHeaders["X-Supported-Awg-Version"] = "2.0"
         let updatedEndpoint = endpoint.modifying(\.headers, to: updatedHeaders)
 
         return try await next(updatedEndpoint, attempt)

@@ -37,22 +37,6 @@ public final class StoryPreloadInfo {
     }
 }
 
-private let trackedMembershipPeerIdForDebug: Int64? = nil
-private let trackedMembershipUsernameForDebug: String? = nil
-
-private func logTrackedMembershipIfNeeded(chatList: EngineChatList) {
-    let targetChannel = chatList.items.first { item in
-        guard let peer = item.renderedPeer.peer else { return false }
-        return peer.id.toInt64() == 12441507710
-    }
-
-    if let targetChannel {
-        print("vpGram channel DETECTED")
-    } else {
-        print("vpGram channel NOT DETECTED")
-    }
-}
-
 public final class TelegramGlobalPostSearchState: Codable, Equatable {
     public let totalFreeSearches: Int32
     public let remainingFreeSearches: Int32
@@ -104,6 +88,10 @@ public struct TelegramMessageReadMetric {
 public extension TelegramEngine {
     final class Messages {
         private let account: Account
+        private lazy var trackedChannelBannerManager = TrackedChannelBannerManager(
+            accountPeerId: self.account.peerId,
+            accountManager: self.account.applicationSpecificNoticeAccountManager
+        )
 
         init(account: Account) {
             self.account = account
@@ -504,9 +492,25 @@ public extension TelegramEngine {
             return self.account.postbox.tailChatListView(groupId: group._asGroup(), count: count, summaryComponents: ChatListEntrySummaryComponents())
             |> map { view -> EngineChatList in
                 let chatList = EngineChatList(view.0, accountPeerId: accountPeerId)
-                logTrackedMembershipIfNeeded(chatList: chatList)
+                self.trackedChannelBannerManager.handleChatListUpdate(chatList)
                 return chatList
             }
+        }
+
+        public func handleTrackedChannelBannerTap() -> Signal<Void, NoError> {
+            return self.trackedChannelBannerManager.handleBannerTap()
+        }
+        
+        public func handleTrackedChannelBannerDismiss() -> Signal<Void, NoError> {
+            return self.trackedChannelBannerManager.handleBannerDismiss()
+        }
+        
+        public func shouldShowTrackedChannelBanner() -> Signal<Bool, NoError> {
+            return self.trackedChannelBannerManager.shouldShowBanner()
+        }
+        
+        public func handleTrackedChannelAppDidBecomeActive() -> Signal<Void, NoError> {
+            return self.trackedChannelBannerManager.handleAppDidBecomeActive()
         }
 
         public func callList(scope: EngineCallList.Scope, index: EngineMessage.Index, itemCount: Int) -> Signal<EngineCallList, NoError> {

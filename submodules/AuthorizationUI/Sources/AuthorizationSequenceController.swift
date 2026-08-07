@@ -24,6 +24,7 @@ import AlertUI
 import InAppPurchaseManager
 import ObjectiveC
 import AVFoundation
+import Firebase
 import VpnSDK
 
 private var ObjCKey_Delegate: Int?
@@ -210,6 +211,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 } catch VPNGateError.cancelledByUser {
                     return false
                 } catch {
+                    FirebaseAnalyticsLogger.shared.logVpnAuthorizationError(error)
                     await MainActor.run {
                         let actions: [TextAlertAction] = [
                             TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
@@ -260,6 +262,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                             controller.dismissConfirmation()
                         }
                     } catch {
+                        FirebaseAnalyticsLogger.shared.logVpnAuthorizationError(error)
                         await MainActor.run {
                             self.isPreparingVPNForPhoneEntry = false
                             controller.inProgress = false
@@ -1701,12 +1704,6 @@ private extension AuthorizationSequenceController {
                         case .timeout:
                             text = strongSelf.presentationData.strings.Login_NetworkError
                             actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                            actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.ChatSettings_ConnectionType_UseProxy, action: { [weak controller] in
-                                guard let strongSelf = self, let controller else {
-                                    return
-                                }
-                                controller.present(strongSelf.sharedContext.makeProxySettingsController(sharedContext: strongSelf.sharedContext, account: strongSelf.account), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-                            }))
                     }
                     (controller.navigationController as? NavigationController)?.presentOverlay(controller: textAlertController(sharedContext: strongSelf.sharedContext, title: nil, text: text, actions: actions), inGlobal: true, blockInteraction: true)
 

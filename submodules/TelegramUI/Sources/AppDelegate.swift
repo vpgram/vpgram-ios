@@ -17,6 +17,7 @@ import DeviceCheck
 import AccountContext
 import OverlayStatusController
 import UndoUI
+import GlobalControlPanelsContext
 import LegacyUI
 import PassportUI
 import SettingsUI
@@ -34,6 +35,7 @@ import BackgroundTasks
 import UIKitRuntimeUtils
 import StoreKit
 import PhoneNumberFormat
+import Firebase
 import AuthorizationUI
 import ManagedFile
 import DeviceProximity
@@ -1189,8 +1191,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }, openAppStorePage: {
             let appStoreId = buildConfig.appStoreId
-            if let url = URL(string: "itms-apps://itunes.apple.com/app/id\(appStoreId)") {
+            if let url = URL(string: "itms-apps://apps.apple.com/app/id\(appStoreId)") {
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        }, openAppStoreReviewPage: {
+            let appStoreId = buildConfig.appStoreId
+            if let reviewUrl = URL(string: "itms-apps://apps.apple.com/app/id\(appStoreId)?action=write-review") {
+                UIApplication.shared.open(reviewUrl, options: [:], completionHandler: { success in
+                    if !success, let fallbackUrl = URL(string: "itms-apps://apps.apple.com/app/id\(appStoreId)") {
+                        UIApplication.shared.open(fallbackUrl, options: [:], completionHandler: nil)
+                    }
+                })
             }
         }, openSubscriptions: {
             if #available(iOS 15, *), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
@@ -1732,6 +1743,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 if let path = bundle.path(forResource: "GoogleService-Info", ofType: "plist"),
                    let options = FirebaseOptions(contentsOfFile: path) {
                     FirebaseApp.configure(options: options)
+                    Task {
+                        await FirebaseRemoteConfig.shared.fetch()
+                    }
                     configured = true
                     break
                 }
@@ -1985,6 +1999,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        VpGramReviewPromptManager.shared.handleDidEnterBackground()
+        
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2065,6 +2081,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
+        VpGramReviewPromptManager.shared.handleDidBecomeActive()
+        
         self.isInForegroundValue = true
         self.isInForegroundPromise.set(true)
         self.isActiveValue = true
@@ -2074,6 +2092,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         self.maybeCheckForUpdates()
         self.ensureAuthorizedVPNIfNeeded()
+        self.handleTrackedChannelBannerAppDidBecomeActive()
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
         
@@ -2107,7 +2126,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         VpnOverlay.shared.ensureVPNEnabled(autoConnectIfNeeded: true)
     }
     
+    private func handleTrackedChannelBannerAppDidBecomeActive() {
+        let _ = (self.sharedContextPromise.get()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+            let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { activeAccounts in
+                for (_, context, _) in activeAccounts.accounts {
+                    let _ = context.engine.messages.handleTrackedChannelAppDidBecomeActive().startStandalone()
+                }
+            })
+        })
+    }
+    
     func applicationWillTerminate(_ application: UIApplication) {
+        VpGramReviewPromptManager.shared.handleWillTerminate()
         Logger.shared.log("App \(self.episodeId)", "terminating")
     }
     

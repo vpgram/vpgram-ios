@@ -39,7 +39,7 @@ public struct DataApiResponse: ApiResponse {
     ) -> DataApiResponse {
         DataApiResponse(
             endpoint: endpoint,
-            urlResponse: nil,
+            urlResponse: urlResponse,
             data: nil,
             error: error,
             metrics: metrics

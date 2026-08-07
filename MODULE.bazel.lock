@@ -593,7 +593,7 @@
         "bzlTransitiveDigest": "VzdMAwv8Gg4bcR1es6FFMgUXwqRxv5y+Ltf5NdYw2hI=",
         "usagesDigest": "MhPVEwXclGSKNon7pkK8dNSmUzDn2Hy72EZHR13nAq0=",
         "recordedFileInputs": {
-          "@@//Package.resolved": "a44a9f4957d61425c6826528c2fc4d9b3201319761ad56e0ed26106b3ca9c275"
+          "@@//Package.resolved": "19c6f4794d9017a643d893a6da3f450828c1456976f5c0eab301205238e6bbd8"
         },
         "recordedDirentsInputs": {},
         "envVariables": {},
@@ -632,9 +632,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_tunnelkit",
-              "commit": "fd37c8a056115cf74a0446ae91f1b7c3af2e5d64",
+              "commit": "c94ec4f6cf844b874a21510c380efad088ed2f30",
               "remote": "git@github.com:ulta-plus/tunnelkit.git",
-              "version": "6.5.2",
+              "version": "6.5.4",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -655,9 +655,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_wireguard_apple",
-              "commit": "c5e36e883139a3650fd17c144f1cc09497f42a4a",
+              "commit": "73d0be79c2c69d913dfdfaaab23b54a9623b1d93",
               "remote": "git@github.com:ulta-plus/wireguard-apple.git",
-              "version": "1.1.1",
+              "version": "2.0.1-vpnn",
               "build_file": "@@//build-system/spm:wireguard_apple.BUILD.bazel",
               "env": {},
               "env_inherit": [],

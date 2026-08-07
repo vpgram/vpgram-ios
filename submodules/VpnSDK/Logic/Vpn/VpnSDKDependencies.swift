@@ -6,6 +6,7 @@ final class VpnSDKDependencies {
     public let keychainProvider: KeychainProvider
     public let deviceIdProvider: DeviceIdProvider
     public let vpGramApiClient: ApiClient
+    private let vpnApiEventHandler: VpnApiClientEventHandler?
 
     init() {
         let keychainProvider = KeychainProvider()
@@ -30,12 +31,19 @@ final class VpnSDKDependencies {
             configuration: apiClientConfiguration,
             requestMiddlewares: [
                 GlobalParamsRequestMiddleware(
-                    userAgent: { "vpGram-ios/\(Bundle.main.versionNumber).\(Bundle.main.buildNumber)" },
+                    userAgent: { "vpGram-ios/\(Bundle.main.versionNumber)" },
                     deviceId: { deviceProvider.getDeviceId() }
                 )
             ],
             responseMiddlewares: []
         )
 
+#if DEBUG
+        let eventHandler = VpnApiClientEventHandler(slug: "vpGramApiClient")
+        eventHandler.subscribeToEvents(apiClient: vpGramApiClient)
+        self.vpnApiEventHandler = eventHandler
+#else
+        self.vpnApiEventHandler = nil
+#endif
     }
 }

@@ -333,7 +333,9 @@ class XcodeManagedCodesigningSource(CodesigningSource):
         pass
 
     def resolve_aps_environment(self):
-        return ""
+        # Xcode-managed development signing needs aps-environment in the
+        # generated entitlements for APNs registration on physical devices.
+        return "development"
 
     def use_xcode_managed_codesigning(self):
         return True

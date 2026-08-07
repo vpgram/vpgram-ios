@@ -104,12 +104,12 @@ private extension VpnOnboardingView {
 
         addSubview(backgroundImageView)
         addSubview(scrollView)
+        addSubview(hintLabel)
         scrollView.addSubview(contentView)
         contentView.addSubview(titleLabel)
         contentView.addSubview(subtitleLabel)
         contentView.addSubview(mediaView)
         contentView.addSubview(featuresStack)
-        contentView.addSubview(hintLabel)
 
         featuresStack.axis = .vertical
         featuresStack.alignment = .fill
@@ -138,7 +138,11 @@ private extension VpnOnboardingView {
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: hintLabel.topAnchor),
+
+            hintLabel.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: Constants.horizontalInset),
+            hintLabel.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -Constants.horizontalInset),
+            hintLabel.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Constants.bottomInset),
 
             contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
             contentView.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
@@ -163,12 +167,7 @@ private extension VpnOnboardingView {
             featuresStack.leadingAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.leadingAnchor, constant: Constants.featureScreenInset),
             featuresStack.trailingAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.trailingAnchor, constant: -Constants.featureScreenInset),
             featuresStack.topAnchor.constraint(equalTo: mediaView.bottomAnchor, constant: Constants.mediaToFeaturesSpacing),
-
-            hintLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            hintLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            hintLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -Constants.bottomInset),
-
-            featuresStack.bottomAnchor.constraint(lessThanOrEqualTo: hintLabel.topAnchor, constant: -Constants.hintTopSpacing)
+            featuresStack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: 10)
         ])
 
         let featureRows = [

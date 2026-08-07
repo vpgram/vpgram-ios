@@ -276,6 +276,7 @@ public class ShareRootControllerImpl {
                 return EmptyDisposable
             }, openSettings: {
             }, openAppStorePage: {
+            }, openAppStoreReviewPage: {
             }, openSubscriptions: {
             }, registerForNotifications: { _ in }, requestSiriAuthorization: { _ in }, siriAuthorization: { return .notDetermined }, getWindowHost: {
                 return nil

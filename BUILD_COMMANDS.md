@@ -16,7 +16,7 @@ python3 build-system/Make/Make.py \
 ## 2) Команда для App Store IPA + загрузка dSYM в Crashlytics
 
 ```bash
-BUILD_NUMBER=1 APP_VERSION=1.0.2 ./scripts/build_appstore_with_crashlytics.sh
+BUILD_NUMBER=3 APP_VERSION=1.0.5 ./scripts/build_appstore_with_crashlytics.sh
 ```
 
 После успешной сборки и загрузки символов:

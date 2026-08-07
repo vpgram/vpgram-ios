@@ -34,6 +34,89 @@ public struct ApiError: Error {
     }
 }
 
+extension ApiError: LocalizedError {
+    public var errorDescription: String? {
+        if let message, !message.isEmpty { return message }
+
+        switch code {
+        case .generalNetworkError:
+            if let reasonError {
+                return ApiError.networkErrorDescription(for: reasonError)
+            } else {
+                return "Network request failed."
+            }
+        case .requestCancelled:
+            return "Request was cancelled."
+        case .unexpectedResponse:
+            return "Unexpected response received from the server."
+        case .encodingRequestFailed:
+            if let reasonError {
+                return "Failed to encode request: \(ApiError.describe(reasonError))"
+            } else {
+                return "Failed to encode request."
+            }
+        case .decodingResponseFailed:
+            if let reasonError {
+                return "Failed to decode response: \(ApiError.describe(reasonError))"
+            } else {
+                return "Failed to decode response."
+            }
+        case .responseDeserializationFailed:
+            if let reasonError {
+                return "Failed to deserialize response: \(ApiError.describe(reasonError))"
+            } else {
+                return "Failed to deserialize response."
+            }
+        case .wrongStatus:
+            if let status = info?["status"] as? Int {
+                return "Server returned HTTP \(status)."
+            } else {
+                return "Server returned an unexpected HTTP status."
+            }
+        case .requestMiddlewareFailed:
+            let middlewareName = (info?["middlewareType"] as? Any.Type).map(String.init(describing:)) ?? "UnknownMiddleware"
+            if let reasonError {
+                return "Request middleware \(middlewareName) failed: \(ApiError.describe(reasonError))"
+            } else {
+                return "Request middleware \(middlewareName) failed."
+            }
+        case .responseMiddlewareFailed:
+            let middlewareName = (info?["middlewareType"] as? Any.Type).map(String.init(describing:)) ?? "UnknownMiddleware"
+            if let reasonError {
+                return "Response middleware \(middlewareName) failed: \(ApiError.describe(reasonError))"
+            } else {
+                return "Response middleware \(middlewareName) failed."
+            }
+        case .urlRequestValidationBodyDataInGETRequest:
+            return "GET request cannot contain HTTP body data."
+        case .parameterEncodingFailed:
+            if let reasonError {
+                return "Failed to encode request parameters: \(ApiError.describe(reasonError))"
+            } else {
+                return "Failed to encode request parameters."
+            }
+        case .uploadRequestSerializationFailed:
+            return "Failed to serialize upload request."
+        default:
+            if let reasonError {
+                return "\(code.rawValue): \(ApiError.describe(reasonError))"
+            } else {
+                return code.rawValue
+            }
+        }
+    }
+}
+
+extension ApiError: CustomNSError {
+    public static var errorDomain: String {
+        "VpnSDK.ApiError"
+    }
+
+    public var errorCode: Int {
+        code.rawValue.hashValue
+    }
+}
+
 public struct ApiErrorCode: RawRepresentable, Equatable, Hashable, Comparable {
     public static func < (lhs: ApiErrorCode, rhs: ApiErrorCode) -> Bool {
         return lhs.rawValue < rhs.rawValue
@@ -102,7 +185,11 @@ public extension ApiError {
     }
     
     static func responseMiddlewareFailed(middlewareType: Any.Type, error: any Error) -> ApiError {
-        ApiError(code: .responseMiddlewareFailed, info: ["middlewareType": middlewareType])
+        ApiError(
+            code: .responseMiddlewareFailed,
+            reasonError: error,
+            info: ["middlewareType": middlewareType]
+        )
     }
     
     static var urlRequestValidationBodyDataInGETRequest: ApiError {
@@ -128,5 +215,51 @@ public extension Error {
         } else {
             return false
         }
+    }
+}
+
+private extension ApiError {
+    static func networkErrorDescription(for error: Error) -> String {
+        let nsError = error as NSError
+
+        if nsError.domain == NSURLErrorDomain {
+            switch nsError.code {
+            case NSURLErrorNotConnectedToInternet:
+                return "Network request failed: no Internet connection. (domain: \(nsError.domain), code: \(nsError.code))"
+            case NSURLErrorTimedOut:
+                return "Network request failed: request timed out. (domain: \(nsError.domain), code: \(nsError.code))"
+            case NSURLErrorCannotFindHost:
+                return "Network request failed: DNS lookup failed for the backend host. (domain: \(nsError.domain), code: \(nsError.code))"
+            case NSURLErrorCannotConnectToHost:
+                return "Network request failed: could not connect to the backend host. (domain: \(nsError.domain), code: \(nsError.code))"
+            case NSURLErrorNetworkConnectionLost:
+                return "Network request failed: network connection was lost. (domain: \(nsError.domain), code: \(nsError.code))"
+            case NSURLErrorSecureConnectionFailed,
+                 NSURLErrorServerCertificateHasBadDate,
+                 NSURLErrorServerCertificateUntrusted,
+                 NSURLErrorServerCertificateHasUnknownRoot,
+                 NSURLErrorServerCertificateNotYetValid,
+                 NSURLErrorClientCertificateRejected,
+                 NSURLErrorClientCertificateRequired:
+                return "Network request failed: TLS/certificate validation failed. (domain: \(nsError.domain), code: \(nsError.code))"
+            default:
+                break
+            }
+        }
+
+        return "Network request failed: \(describe(error))"
+    }
+
+    static func describe(_ error: Error) -> String {
+        let nsError = error as NSError
+        var details = nsError.localizedDescription
+
+        let rawDescription = String(describing: error)
+        if rawDescription != details {
+            details += " [\(rawDescription)]"
+        }
+
+        details += " (domain: \(nsError.domain), code: \(nsError.code))"
+        return details
     }
 }

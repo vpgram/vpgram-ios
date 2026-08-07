@@ -156,7 +156,9 @@ private extension VpnOverlay {
 
         vpnSDK.onVPNStatusChanged = { [weak self] _, newStatus in
             DispatchQueue.main.async {
-                self?.overlayView?.setStatus(newStatus)
+                guard let self else { return }
+                guard self.actionTask == nil else { return }
+                self.overlayView?.setStatus(newStatus)
             }
         }
 

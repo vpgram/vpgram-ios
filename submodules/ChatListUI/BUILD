@@ -64,6 +64,8 @@ swift_library(
         "//submodules/TextFormat:TextFormat",
         "//submodules/FetchManagerImpl:FetchManagerImpl",
         "//submodules/ComponentFlow:ComponentFlow",
+        "//submodules/Components/SheetComponent",
+        "//submodules/Components/ViewControllerComponent",
         "//submodules/Components/LottieAnimationComponent:LottieAnimationComponent",
         "//submodules/Components/ProgressIndicatorComponent:ProgressIndicatorComponent",
         "//submodules/TelegramAnimatedStickerNode:TelegramAnimatedStickerNode",

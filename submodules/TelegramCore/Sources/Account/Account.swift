@@ -1165,6 +1165,9 @@ public class Account {
     private let serviceQueue = Queue()
     
     private let accountManager: AccountManager<TelegramAccountManagerTypes>
+    var applicationSpecificNoticeAccountManager: AccountManager<TelegramAccountManagerTypes> {
+        return self.accountManager
+    }
     public private(set) var stateManager: AccountStateManager!
     private(set) var contactSyncManager: ContactSyncManager!
     public private(set) var callSessionManager: CallSessionManager!

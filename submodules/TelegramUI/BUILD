@@ -79,6 +79,7 @@ swift_library(
         "//submodules/VpnSDK:VpnSDK",
         "//submodules/BuildConfig:BuildConfig",
         "//submodules/BuildConfigExtra:BuildConfigExtra",
+        "//submodules/Firebase",
         "//submodules/rlottie:RLottieBinding",
         "//submodules/TelegramUpdateUI:TelegramUpdateUI",
         "//submodules/MergeLists:MergeLists",

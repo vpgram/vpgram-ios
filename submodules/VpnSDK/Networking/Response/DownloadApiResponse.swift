@@ -39,7 +39,7 @@ public struct DownloadApiResponse: ApiResponse {
     ) -> DownloadApiResponse {
         DownloadApiResponse(
             endpoint: endpoint,
-            urlResponse: nil,
+            urlResponse: urlResponse,
             localFileUrl: nil,
             error: error,
             metrics: metrics

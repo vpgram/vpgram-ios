@@ -54,7 +54,7 @@ public struct CodableApiResponse<T>: ApiResponse where T: Codable & Sendable {
     ) -> CodableApiResponse<T> {
         CodableApiResponse<T>(
             endpoint: endpoint,
-            urlResponse: nil,
+            urlResponse: urlResponse,
             codable: nil,
             error: error,
             metrics: metrics

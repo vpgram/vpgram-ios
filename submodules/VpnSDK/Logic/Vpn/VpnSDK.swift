@@ -1,4 +1,5 @@
 import Foundation
+import Firebase
 import TunnelKitManager
 import TunnelKitWireGuard
 
@@ -16,6 +17,9 @@ public final class VpnSDK: VpnSDKProtocol {
     private var selectedConnectionIndex: Int = 0
     private var countryCodeOverride: String?
     private var isSubscribedToVPNStatus = false
+    private var lastVPNFailure: Error?
+    private var connectTask: Task<Void, Error>?
+    private var disconnectTask: Task<Void, Never>?
     private let vpn = NetworkExtensionVPN()
     private let vpnApi: VPNApiProtocol
     private let statusPolling = Polling<VPNStatus>(
@@ -75,7 +79,7 @@ public extension VpnSDK {
 
     func connect() async throws {
         do {
-            // Publish .connecting immediately while configuration is being prepared.
+            lastVPNFailure = nil
             publishStatus(.connecting)
 
             let selectedConnection = getSelectedConnection()
@@ -93,17 +97,51 @@ public extension VpnSDK {
             VpnSDKDefaults.isTunnelConfigurationEstablished = true
         } catch {
             publishStatus(.disconnected)
+            FirebaseAnalyticsLogger.shared.logVpnSDKError(error)
             print("Error during connection \(error.localizedDescription)")
             throw error
         }
     }
 
     func connectAndWait() async throws {
-        try await connect()
-        try await waitForStatus(
-            .connected,
-            failWhenDisconnectedAfterConnecting: true
-        )
+        if let connectTask {
+            return try await connectTask.value
+        }
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+
+            try await connect()
+
+            do {
+                try await pollVpnConnectionStatus { $0 == .connected }
+            } catch let error as PollingError {
+                switch error {
+                case .pollInProgress:
+                    throw VpnSDKError.statusPollingInProgress
+                case .timeout:
+                    if let lastVPNFailure {
+                        throw VpnSDKError.connectionFailed(underlying: lastVPNFailure)
+                    } else {
+                        throw VpnSDKError.statusTransitionTimedOut(expected: .connected)
+                    }
+                }
+            }
+        }
+
+        connectTask = task
+
+        do {
+            try await task.value
+        } catch {
+            connectTask = nil
+            if currentVPNStatus != .connected {
+                publishStatus(.disconnected)
+            }
+            throw error
+        }
+
+        connectTask = nil
     }
 
     func disconnect() async {
@@ -112,16 +150,26 @@ public extension VpnSDK {
     }
 
     func disconnectAndWait() async {
-        await disconnect()
-        do {
-            try await waitForStatus(
-                .disconnected,
-                failWhenDisconnectedAfterConnecting: false
-            )
-        } catch {
-            // Fallback to avoid hanging in disconnecting state if status notifications are delayed.
-            publishStatus(.disconnected)
+        if let disconnectTask {
+            return await disconnectTask.value
         }
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+
+            await disconnect()
+
+            do {
+                try await pollVpnConnectionStatus { $0 == .disconnected }
+            } catch {
+                publishStatus(.disconnected)
+            }
+        }
+
+        disconnectTask = task
+
+        await task.value
+        disconnectTask = nil
     }
 }
 
@@ -137,28 +185,14 @@ private extension VpnSDK {
         onVPNStatusChanged?(oldStatus, newStatus)
     }
 
-    func waitForStatus(
-        _ expected: VPNStatus,
-        failWhenDisconnectedAfterConnecting: Bool
-    ) async throws {
-        var sawConnecting = currentVPNStatus == .connecting
-
+    func pollVpnConnectionStatus(where completed: @escaping @Sendable (VPNStatus) -> Bool) async throws {
         do {
             _ = try await statusPolling.poll(
                 action: { [weak self] in
                     self?.currentVPNStatus ?? .disconnected
                 },
                 isComplete: { status in
-                    if status == expected {
-                        return true
-                    }
-                    if status == .connecting {
-                        sawConnecting = true
-                    }
-                    if failWhenDisconnectedAfterConnecting && sawConnecting && status == .disconnected {
-                        throw VpnSDKError.connectionFailed
-                    }
-                    return false
+                    completed(status)
                 }
             )
         } catch let error as PollingError {
@@ -166,7 +200,7 @@ private extension VpnSDK {
             case .pollInProgress:
                 throw VpnSDKError.statusPollingInProgress
             case .timeout:
-                throw VpnSDKError.statusTransitionTimedOut(expected: expected)
+                throw error
             }
         }
     }
@@ -178,10 +212,34 @@ private extension VpnSDK {
             keyType: connection.keyType,
             countryCode: nil
         )
+        if let statusCode = response.statusCode, !(200 ... 299).contains(statusCode) {
+            let error = VpnSDKError.unexpectedStatusCode(statusCode)
+            FirebaseAnalyticsLogger.shared.logVpnSDKError(error)
+            throw error
+        }
         switch response.result {
         case .success(let downloadedConfigurationUrl):
-            let fileContents = try String(contentsOf: downloadedConfigurationUrl)
-            let wgConfig = try WireGuard.Configuration(wgQuickConfig: fileContents)
+            let fileContents: String
+            do {
+                fileContents = try String(contentsOf: downloadedConfigurationUrl)
+            } catch {
+                let wrappedError = VpnSDKError.downloadedConfigUnreadable(underlying: error)
+                FirebaseAnalyticsLogger.shared.logVpnSDKError(wrappedError)
+                throw wrappedError
+            }
+            guard !fileContents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                let error = VpnSDKError.downloadedConfigEmpty
+                FirebaseAnalyticsLogger.shared.logVpnSDKError(error)
+                throw error
+            }
+            let wgConfig: WireGuard.Configuration
+            do {
+                wgConfig = try WireGuard.Configuration(wgQuickConfig: fileContents)
+            } catch {
+                let wrappedError = VpnSDKError.downloadedConfigParseFailed(underlying: error)
+                FirebaseAnalyticsLogger.shared.logVpnSDKError(wrappedError)
+                throw wrappedError
+            }
             lastUsedWgClientIP = wgConfig.addresses.first
             lastUsedWgServerIP = wgConfig.endpointRepresentation
             configuration = WireGuard.ProviderConfiguration(
@@ -190,6 +248,7 @@ private extension VpnSDK {
                 configuration: wgConfig
             )
         case .failure(let error):
+            FirebaseAnalyticsLogger.shared.logVpnSDKError(error)
             throw error
         }
 
@@ -215,7 +274,7 @@ private extension VpnSDK {
             do {
                 return try String(contentsOf: url)
             } catch {
-                throw VpnSDKError.downloadedConfigUnreadable
+                throw VpnSDKError.downloadedConfigUnreadable(underlying: error)
             }
         case let .failure(error):
             throw error
@@ -231,15 +290,14 @@ private extension VpnSDK {
             isApiBasicAuthEnabled: false,
             relativePath: nil,
             anonymousRelativePath: "client-api/v1/download-anonymous-key",
-            keyType: nil
+            keyType: "telegram"
         )
     ]
 
     static let defaultBuildConfig = VpnSDKBuildConfig(
         appGroup: VpnSDKConfig.current.groupBundleId,
         vpnDisplayNameInIOSSettings: VpnSDKConfig.current.vpnDisplayNameInIOSSettings,
-        tunnelBundleIdWG: VpnSDKConfig.current.tunnelBundleWGId,
-        shouldDebug: VpnSDKConfig.current.shouldDebug
+        tunnelBundleIdWG: VpnSDKConfig.current.tunnelBundleWGId
     )
 }
 
@@ -282,6 +340,9 @@ extension VpnSDK {
     @objc
     private func VPNStatusDidChange(notification: Notification) {
         let newStatus = VPNStatus.fromTunnelKitVPNStatus(notification.vpnStatus)
+        if newStatus == .connected {
+            lastVPNFailure = nil
+        }
         publishStatus(newStatus)
         if
             newStatus == .connected,
@@ -293,6 +354,8 @@ extension VpnSDK {
 
     @objc
     private func VPNDidFail(notification: Notification) {
+        lastVPNFailure = notification.vpnError
+        FirebaseAnalyticsLogger.shared.logVpnSDKError(notification.vpnError)
         print("VPN status failed: \(notification.vpnError.localizedDescription)")
         onVPNError?(notification.vpnError)
     }
@@ -302,17 +365,14 @@ fileprivate struct VpnSDKBuildConfig {
     let appGroup: String
     let vpnDisplayNameInIOSSettings: String
     let tunnelBundleIdWG: String
-    let shouldDebug: Bool
 
     init(
         appGroup: String,
         vpnDisplayNameInIOSSettings: String,
-        tunnelBundleIdWG: String,
-        shouldDebug: Bool = false
+        tunnelBundleIdWG: String
     ) {
         self.appGroup = appGroup
         self.vpnDisplayNameInIOSSettings = vpnDisplayNameInIOSSettings
         self.tunnelBundleIdWG = tunnelBundleIdWG
-        self.shouldDebug = shouldDebug
     }
 }

@@ -69,6 +69,7 @@ src_dir=$$(dirname "$(location Sources/WireGuardKitGo/Makefile)")
 out_dir_rel="$(@D)"
 out_dir="$$(pwd)/$(@D)"
 tmp_dir="$$out_dir/tmp"
+work_dir="$$tmp_dir/src"
 home_dir="$$(eval echo ~)"
 go_path="$$home_dir/go"
 go_mod_cache="$$go_path/pkg/mod"
@@ -79,9 +80,24 @@ if [[ "$$out_dir_rel" == *ios_sim* ]]; then
     sdk_name="iphonesimulator"
 fi
 mkdir -p "$$tmp_dir"
-cd "$$src_dir"
+rm -rf "$$work_dir"
+mkdir -p "$$work_dir"
+rsync -a "$$src_dir/" "$$work_dir/"
+python3 - "$$work_dir/Makefile" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+old = 'cat goruntime-*.diff | patch -p1 -f -N -r- -d "$$(GOROOT)"'
+new = 'chmod -R u+w "$$(GOROOT)" && python3 -c "from pathlib import Path; import os; goroot = Path(os.environ[\\'GOROOT\\']); files = [\\'src/runtime/sys_darwin.go\\', \\'src/runtime/sys_darwin_amd64.s\\', \\'src/runtime/sys_darwin_arm64.s\\']; [p.write_text(p.read_text().replace(\\'libc_mach_absolute_time\\', \\'libc_mach_continuous_time\\')) for p in [goroot / rel for rel in files]]"'
+if old not in text:
+    raise SystemExit("Expected patch command not found in WireGuardKitGo Makefile")
+path.write_text(text.replace(old, new, 1))
+PY
+cd "$$work_dir"
 PATH="/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$$PATH" \
-HOME="$$home_dir" GOPATH="$$go_path" GOMODCACHE="$$go_mod_cache" GOCACHE="$$tmp_dir/go-build-cache" \
+TMPDIR="$$tmp_dir" HOME="$$home_dir" GOPATH="$$go_path" GOMODCACHE="$$go_mod_cache" GOCACHE="$$tmp_dir/go-build-cache" \
 ARCHS=arm64 PLATFORM_NAME="$$platform_name" SDKROOT=$$(xcrun --sdk "$$sdk_name" --show-sdk-path) DESTDIR="$$out_dir" CONFIGURATION_TEMP_DIR="$$tmp_dir" make build
 """,
     visibility = ["//:__subpackages__"],

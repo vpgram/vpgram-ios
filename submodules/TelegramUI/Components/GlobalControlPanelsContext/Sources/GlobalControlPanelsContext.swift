@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Firebase
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
@@ -327,6 +328,7 @@ public final class GlobalControlPanelsContext {
                 })
                 
                 let starsSubscriptionsContextPromise = Promise<StarsSubscriptionsContext?>(nil)
+                let trackedChannelBannerVisibilitySignal = context.engine.messages.shouldShowTrackedChannelBanner()
                 
                 let suggestedChatListNoticeSignal: Signal<ChatListNotice?, NoError> = combineLatest(
                     context.engine.notices.getServerProvidedSuggestions(),
@@ -339,9 +341,10 @@ public final class GlobalControlPanelsContext {
                     ),
                     context.account.stateManager.contactBirthdays,
                     starsSubscriptionsContextPromise.get(),
-                    accountFreezeConfiguration
+                    accountFreezeConfiguration,
+                    trackedChannelBannerVisibilitySignal
                 )
-                |> mapToSignal { suggestions, dismissedSuggestions, configuration, newSessionReviews, data, birthdays, starsSubscriptionsContext, accountFreezeConfiguration -> Signal<ChatListNotice?, NoError> in
+                |> mapToSignal { suggestions, dismissedSuggestions, configuration, newSessionReviews, data, birthdays, starsSubscriptionsContext, accountFreezeConfiguration, shouldShowTrackedChannelBanner -> Signal<ChatListNotice?, NoError> in
                     let (accountPeer, birthday) = data
                     
                     if let newSessionReview = newSessionReviews.first {
@@ -379,6 +382,14 @@ public final class GlobalControlPanelsContext {
                     
                     if let _ = accountFreezeConfiguration.freezeUntilDate {
                         return .single(.accountFreeze)
+                    } else if shouldShowTrackedChannelBanner,
+                              let publicChannelNoticeUrl = FirebaseRemoteConfig.shared.tgChannelURL() {
+                        return .single(.link(
+                            id: "VPGRAM_PUBLIC_CHANNEL",
+                            url: publicChannelNoticeUrl,
+                            title: ServerSuggestionInfo.Item.Text(string: "PublicChannel.Title".localized, entities: []),
+                            subtitle: ServerSuggestionInfo.Item.Text(string: "PublicChannel.Subtitle".localized, entities: [])
+                        ))
                     } else if suggestions.contains(.starsSubscriptionLowBalance) {
                         if let starsSubscriptionsContext {
                             return starsSubscriptionsContext.state
@@ -645,7 +656,11 @@ public final class GlobalControlPanelsContext {
             case .starsSubscriptionLowBalance:
                 let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: ServerProvidedSuggestion.starsSubscriptionLowBalance.id).startStandalone()
             case let .link(id, _, _, _):
-                let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: id).startStandalone()
+                if id == "VPGRAM_PUBLIC_CHANNEL" {
+                    let _ = self.context.engine.messages.handleTrackedChannelBannerDismiss().startStandalone()
+                } else {
+                    let _ = self.context.engine.notices.dismissServerProvidedSuggestion(suggestion: id).startStandalone()
+                }
             default:
                 break
             }

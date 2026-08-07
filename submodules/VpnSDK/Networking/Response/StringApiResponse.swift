@@ -41,7 +41,7 @@ public struct StringApiResponse: ApiResponse {
     ) -> StringApiResponse {
         StringApiResponse(
             endpoint: endpoint,
-            urlResponse: nil,
+            urlResponse: urlResponse,
             string: nil,
             error: error,
             metrics: metrics
